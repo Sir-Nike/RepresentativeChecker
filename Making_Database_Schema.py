@@ -1,0 +1,78 @@
+import sqlite3 as sql
+
+def create_locations_table(con):
+    cur = con.cursor()
+    cur.execute('''
+                   CREATE TABLE IF NOT EXISTS Locations (
+                    LocID TEXT PRIMARY KEY NOT NULL,
+                    LocName TEXT NOT NULL,
+                    isInUse BIT NOT NULL);''')
+    con.commit()
+    cur.close()
+
+def create_doctors_table(con):
+    cur = con.cursor()
+    cur.execute('''
+                   CREATE TABLE IF NOT EXISTS Doctors (
+                    DocID TEXT PRIMARY KEY NOT NULL,
+                    DocName TEXT NOT NULL,
+                    LocID TEXT NOT NULL,
+                    isPartner BIT NOT NULL,
+                    FOREIGN KEY (LocID) REFERENCES Locations(LocID));
+                ''')
+    con.commit()
+    cur.close()
+
+def create_representatives_table(con):
+    cur = con.cursor()
+    cur.execute('''
+                   CREATE TABLE IF NOT EXISTS Representatives (
+                    RepID TEXT PRIMARY KEY NOT NULL,
+                    RepName TEXT NOT NULL,
+                    LocID TEXT NOT NULL,
+                    isStillRep BIT NOT NULL,
+                    FOREIGN KEY (LocID) REFERENCES Locations(LocID));
+                ''')
+    con.commit()
+    cur.close()
+
+def create_medicenes_table(con):
+    cur = con.cursor()
+    cur.execute('''
+                   CREATE TABLE IF NOT EXISTS Medicines (
+                    MedID TEXT PRIMARY KEY NOT NULL,
+                    MedName TEXT NOT NULL,
+                    isStillProduced BIT NOT NULL);''')
+    con.commit()
+    cur.close()
+
+def create_transactions_table(con):
+    cur = con.cursor()
+    cur.execute('''
+                   CREATE TABLE IF NOT EXISTS Transactions (
+                    TraID TEXT PRIMARY KEY NOT NULL,
+                    DocID TEXT NOT NULL,
+                    RepID TEXT NOT NULL,
+                    MedID TEXT NOT NULL,
+                    LocID TEXT NOT NULL,
+                    TransDate TEXT NOT NULL,
+                    FOREIGN KEY (DocID) REFERENCES Doctors(DocID),
+                    FOREIGN KEY (RepID) REFERENCES Representatives(RepID),
+                    FOREIGN KEY (MedID) REFERENCES Medicines(MedID),
+                    FOREIGN KEY (LocID) REFERENCES Locations(LocID));''')
+    con.commit()
+    cur.close()
+
+def create_database(db_name):
+    con = sql.connect(db_name)
+    create_locations_table(con)
+    create_doctors_table(con)
+    create_representatives_table(con)
+    create_medicenes_table(con)
+    create_transactions_table(con)
+    con.close()
+
+if __name__ == "__main__":
+    db_name = input("Enter Name of db: ")
+    create_database(db_name)
+    print("Database",db_name ," created successfully with all required tables.")
