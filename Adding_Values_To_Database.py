@@ -84,7 +84,7 @@ def calculate_id(con, table):
             
             current_max_id = row[0]
             integer_current_max_id = int(current_max_id[3:])
-            new_max_id = f"{id_prefix}{integer_current_max_id + 1:03d}"
+            new_max_id = f"{id_prefix}{integer_current_max_id + 1:04d}"
             return new_max_id
         
         finally:
