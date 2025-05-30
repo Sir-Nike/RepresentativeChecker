@@ -63,11 +63,11 @@ def add_transaction(con, tra_id, rep_id, doc_id, med_id, sample_count, loc_id, t
 def calculate_id(con, table):
     with con:
         valid_tables = {
-            "Locations" : "Loc",
-            "Doctors" : "Doc",
-            "Representatives" : "Rep",
-            "Medicines" : "Med",
-            "Transactions" : "Tra"
+            "Locations" : "LOC",
+            "Doctors" : "DOC",
+            "Representatives" : "REP",
+            "Medicines" : "MED",
+            "Transactions" : "TRA"
         }
 
         if table not in valid_tables:
