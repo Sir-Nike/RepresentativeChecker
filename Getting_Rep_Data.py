@@ -33,9 +33,10 @@ def get_representative_dictionary(con, doc_names, rep_name):
                     WHERE r.RepName = (?)
                     AND d.DocName = (?) 
     ''',(rep_name,doc_name))
-    rep_doc_dict[doc_name] = []
-    for r in data:
-        rep_doc_dict[doc_name].append(r)
+        rep_doc_dict[doc_name] = []
+        for r in data:
+            rep_doc_dict[doc_name].append(r)
+            
     return rep_doc_dict
 
 if __name__ == "__main__":
@@ -43,5 +44,6 @@ if __name__ == "__main__":
     con = sql.connect(db_name + ".db")
     rep_name = input("Enter Represntative name: ").strip()
 
-    represntative_dictionary = get_representative_dictionary(con,get_doctor_names(con,rep_name),rep_name)
+    doctor_names = get_doctor_names(con,rep_name)
+    represntative_dictionary = get_representative_dictionary(con,doctor_names,rep_name)
     print(represntative_dictionary)
