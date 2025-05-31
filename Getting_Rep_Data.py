@@ -1,12 +1,8 @@
 import sqlite3 as sql
 
-db_name = input("Enter Database Name: ")
-con = sql.connect(db_name + ".db")
-
-cur = con.cursor()
-
-rep_name = input("Enter Represntative name: ").strip()
-doc_names = cur.execute('''
+def get_doctor_names(con, rep_name):
+    cur = con.cursor()
+    doc_names = cur.execute('''
                    SELECT 
                     DocName
                    FROM 
@@ -14,30 +10,38 @@ doc_names = cur.execute('''
                    JOIN Doctors d ON t.DocID = d.DocID
                    JOIN Representatives r ON t.RepID = r.RepID
                    WHERE r.RepName = (?)
-''',(rep_name,)).fetchall()
+    ''',(rep_name,)).fetchall()
+    return doc_names
 
-
-rep_doc_dict = {}
-for row in doc_names:
-    doc_name = row[0]
-    data = cur.execute('''
-                   SELECT
-                    MedName,
-                    SampleCount,
-                    LocName,         
-                    TraDate
-                   FROM
-                    Transactions t
-                   JOIN Medicines m ON t.MedID = m.MedID
-                   JOIN Locations l ON t.LocID = l.LocID
-                   JOIN Doctors d ON t.DocID = d.DocID
-                   JOIN Representatives r ON t.RepID = r.RepID
-                   WHERE r.RepName = (?)
-                   AND d.DocName = (?) 
-''',(rep_name,doc_name))
+def get_representative_dictionary(con, doc_names, rep_name):
+    cur = con.cursor()
+    rep_doc_dict = {}
+    for row in doc_names:
+        doc_name = row[0]
+        data = cur.execute('''
+                    SELECT
+                        MedName,
+                        SampleCount,
+                        LocName,         
+                        TraDate
+                    FROM
+                        Transactions t
+                    JOIN Medicines m ON t.MedID = m.MedID
+                    JOIN Locations l ON t.LocID = l.LocID
+                    JOIN Doctors d ON t.DocID = d.DocID
+                    JOIN Representatives r ON t.RepID = r.RepID
+                    WHERE r.RepName = (?)
+                    AND d.DocName = (?) 
+    ''',(rep_name,doc_name))
     rep_doc_dict[doc_name] = []
     for r in data:
         rep_doc_dict[doc_name].append(r)
+    return rep_doc_dict
 
-for row in rep_doc_dict:
-    print(row,":",rep_doc_dict[row])
+if __name__ == "__main__":
+    db_name = input("Enter Database Name: ")
+    con = sql.connect(db_name + ".db")
+    rep_name = input("Enter Represntative name: ").strip()
+
+    represntative_dictionary = get_representative_dictionary(con,get_doctor_names(con,rep_name),rep_name)
+    print(represntative_dictionary)
