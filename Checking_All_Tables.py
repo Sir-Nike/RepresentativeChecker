@@ -27,5 +27,10 @@ rows = cur.fetchall()
 print("Transactions:")
 for row in rows:
     print(row)
+cur.execute("SELECT * FROM requirements")
+rows = cur.fetchall()
+print("Requirements:")
+for row in rows:
+    print(row)
 cur.close()
 con.close()

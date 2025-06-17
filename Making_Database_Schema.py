@@ -64,6 +64,25 @@ def create_transactions_table(con):
     con.commit()
     cur.close()
 
+def create_requirements_table(con):
+    cur = con.cursor()
+    cur.execute('''
+                   CREATE TABLE IF NOT EXISTS Requirements (
+                    ReqID TEXT PRIMARY KEY NOT NULL,
+                    RepID TEXT NOT NULL,
+                    DocID TEXT NOT NULL,
+                    MedID TEXT NOT NULL,
+                    SampleCount INTEGER NOT NULL,
+                    LocID TEXT NOT NULL,
+                    ReqDate TEXT NOT NULL,
+                    FOREIGN KEY (DocID) REFERENCES Doctors(DocID),
+                    FOREIGN KEY (RepID) REFERENCES Representatives(RepID),
+                    FOREIGN KEY (MedID) REFERENCES Medicines(MedID),
+                    FOREIGN KEY (LocID) REFERENCES Locations(LocID));''')
+    con.commit()
+    cur.close()
+
+
 def create_database(db_name):
     con = sql.connect(db_name)
     create_locations_table(con)
@@ -71,6 +90,7 @@ def create_database(db_name):
     create_representatives_table(con)
     create_medicenes_table(con)
     create_transactions_table(con)
+    create_requirements_table(con)
     con.close()
 
 if __name__ == "__main__":
