@@ -9,43 +9,43 @@ sql.register_adapter(datetime, adapt_datetime)
 loc_err_msg = "Location name cannot be empty"
 loc_input_msg = "Enter Location Name: "
 
-def add_location(con, loc_id, loc_name, is_in_use = 1):
+def add_location(con, loc_id, loc_name):
     with con:
         cur = con.cursor()
         cur.execute('''
-            INSERT INTO Locations (LocID, LocName, isInUse)
+            INSERT INTO Locations (LocID, LocName)
+            VALUES (?, ?);
+        ''', (loc_id, loc_name))
+        con.commit()
+        cur.close()
+
+def add_doctor(con, doc_id, doc_name, loc_id):
+    with con:
+        cur = con.cursor()
+        cur.execute('''
+            INSERT INTO Doctors (DocID, DocName, LocID)
             VALUES (?, ?, ?);
-        ''', (loc_id, loc_name, is_in_use))
+        ''', (doc_id, doc_name, loc_id))
         con.commit()
         cur.close()
 
-def add_doctor(con, doc_id, doc_name, loc_id, is_partner = 1):
+def add_representative(con, rep_id, rep_name, loc_id,):
     with con:
         cur = con.cursor()
         cur.execute('''
-            INSERT INTO Doctors (DocID, DocName, LocID, isPartner)
-            VALUES (?, ?, ?, ?);
-        ''', (doc_id, doc_name, loc_id, is_partner))
+            INSERT INTO Representatives (RepID, RepName, LocID)
+            VALUES (?, ?, ?);
+        ''', (rep_id, rep_name, loc_id))
         con.commit()
         cur.close()
 
-def add_representative(con, rep_id, rep_name, loc_id, is_still_rep = 1):
-    with con:
-        cur = con.cursor()
-        cur.execute('''
-            INSERT INTO Representatives (RepID, RepName, LocID, isStillRep)
-            VALUES (?, ?, ?, ?);
-        ''', (rep_id, rep_name, loc_id, is_still_rep))
-        con.commit()
-        cur.close()
-
-def add_medicine(con, med_id, med_name, is_still_produced = 1):
+def add_medicine(con, med_id, med_name):
     with con:
         cur  = con.cursor()
         cur.execute('''
-            INSERT INTO Medicines (MedID, MedName, isStillProduced)
-            VALUES (?, ?, ?);
-        ''', (med_id, med_name, is_still_produced))
+            INSERT INTO Medicines (MedID, MedName)
+            VALUES (?, ?);
+        ''', (med_id, med_name))
         con.commit()
         cur.close()
 

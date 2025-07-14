@@ -5,8 +5,7 @@ def create_locations_table(con):
     cur.execute('''
                    CREATE TABLE IF NOT EXISTS Locations (
                     LocID TEXT PRIMARY KEY NOT NULL,
-                    LocName TEXT NOT NULL UNIQUE,
-                    isInUse INTEGER NOT NULL);''')
+                    LocName TEXT NOT NULL UNIQUE);''')
     con.commit()
     cur.close()
 
@@ -17,7 +16,6 @@ def create_doctors_table(con):
                     DocID TEXT PRIMARY KEY NOT NULL,
                     DocName TEXT NOT NULL UNIQUE,
                     LocID TEXT NOT NULL,
-                    isPartner INTEGER NOT NULL,
                     FOREIGN KEY (LocID) REFERENCES Locations(LocID));
                 ''')
     con.commit()
@@ -30,7 +28,6 @@ def create_representatives_table(con):
                     RepID TEXT PRIMARY KEY NOT NULL,
                     RepName TEXT NOT NULL UNIQUE,
                     LocID TEXT NOT NULL,
-                    isStillRep INTEGER NOT NULL,
                     FOREIGN KEY (LocID) REFERENCES Locations(LocID));
                 ''')
     con.commit()
@@ -41,8 +38,7 @@ def create_medicenes_table(con):
     cur.execute('''
                    CREATE TABLE IF NOT EXISTS Medicines (
                     MedID TEXT PRIMARY KEY NOT NULL,
-                    MedName TEXT NOT NULL UNIQUE,
-                    isStillProduced INTEGER NOT NULL);''')
+                    MedName TEXT NOT NULL UNIQUE);''')
     con.commit()
     cur.close()
 

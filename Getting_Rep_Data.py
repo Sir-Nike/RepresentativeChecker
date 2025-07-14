@@ -65,37 +65,52 @@ def get_requirement_dictionary(con, doc_names, rep_name):
             
     return req_doc_dict
 
+
+
 def compare_requirements_and_representatives(represntative_dictionary, requirement_dictionary):
     print("\n--- Comparison Results ---")
     for doctor in requirement_dictionary:
         req_entries = requirement_dictionary.get(doctor, [])
         rep_entries = represntative_dictionary.get(doctor, [])
 
-        # Convert to sets of tuples for easier comparison
         req_set = set(req_entries)
         rep_set = set(rep_entries)
 
-        # Requirements not fulfilled
         missing_in_rep = req_set - rep_set
         if missing_in_rep:
-            print(f"\nDoctor: {doctor} - Requirements not fulfilled:")
+            print(f"\nDoctor: {doctor} - Requirements not fulfilled (exact match):")
             for entry in missing_in_rep:
                 print(f"  Required: Medicine: {entry[0]}, Sample Count: {entry[1]}, Location: {entry[2]}, Date: {entry[3]}")
 
-        # Extra samples given not in requirements
         extra_in_rep = rep_set - req_set
-        if extra_in_rep:
-            print(f"\nDoctor: {doctor} - Extra samples given (not required):")
-            for entry in extra_in_rep:
+        truly_extra = []
+        date_mismatches = []
+        for entry in extra_in_rep:
+            partial_match = [req for req in req_entries if req[0] == entry[0] and req[1] == entry[1] and req[2] == entry[2]]
+            if partial_match:
+                date_mismatches.append((entry, partial_match[0]))
+            else:
+                truly_extra.append(entry)
+
+        if truly_extra:
+            print(f"\nDoctor: {doctor} - Extra samples given (not required at all):")
+            for entry in truly_extra:
                 print(f"  Given: Medicine: {entry[0]}, Sample Count: {entry[1]}, Location: {entry[2]}, Date: {entry[3]}")
 
-        # Check for partial mismatches (e.g., medicine matches but count/location/date doesn't)
+        if date_mismatches:
+            print(f"\nDoctor: {doctor} - Date mismatches for given samples:")
+            for given, required in date_mismatches:
+                print(f"  Medicine: {given[0]}, Sample Count: {given[1]}, Location: {given[2]}")
+                print(f"    Required Date: {required[3]}, Given Date: {given[3]}")
+
         for req in req_entries:
             matches = [rep for rep in rep_entries if rep[0] == req[0]]
             if matches and req not in matches:
-                print(f"\nDoctor: {doctor} - Partial mismatch for Medicine: {req[0]}")
-                print(f"  Required: {req}")
-                print(f"  Given: {matches}")
+                for rep in matches:
+                    if rep[1] != req[1] or rep[2] != req[2]:
+                        print(f"\nDoctor: {doctor} - Partial mismatch for Medicine: {req[0]}")
+                        print(f"  Required: {req}")
+                        print(f"  Given: {rep}")
 
 if __name__ == "__main__":
     db_name = input("Enter Database Name: ")
