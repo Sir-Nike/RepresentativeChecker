@@ -1,4 +1,4 @@
-const CACHE_NAME = "repchecker-shell-v2";
+const CACHE_NAME = "repchecker-shell-v3";
 const SHELL_ASSETS = [
   "/",
   "/static/styles.css",
@@ -36,8 +36,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API calls or proof files in the service worker cache
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/docs")) {
+  // Never cache API calls, proof files, or admin OpenAPI schema in the service worker cache
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/docs") ||
+    url.pathname === "/openapi.json"
+  ) {
     return;
   }
 

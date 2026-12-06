@@ -520,6 +520,12 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
     )
     assert client.delete(f"/api/representatives/{rep['id']}", headers=mgr1_hdr).status_code == 403
     assert client.get("/api/users", headers=mgr1_hdr).status_code == 403
+    assert client.get("/docs", headers=mgr1_hdr).status_code == 403
+    assert client.get("/openapi.json", headers=mgr1_hdr).status_code == 403
+    assert client.get("/docs", headers=rep_hdr).status_code == 403
+    assert client.get("/openapi.json", headers=rep_hdr).status_code == 403
+    assert client.get("/docs", headers=admin_hdr).status_code == 200
+    assert client.get("/openapi.json", headers=admin_hdr).status_code == 200
     assert (
         client.post(
             "/api/users",

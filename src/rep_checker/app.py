@@ -22,7 +22,8 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from rep_checker.auth import verify_file_signature
@@ -113,6 +114,9 @@ def create_app(
         description="Track, verify, and audit medical representative sample deliveries.",
         version="1.1.0",
         lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
     app.state.db = db
     app.state.upload_dir = resolved_upload_dir
@@ -194,6 +198,18 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    # --- OpenAPI Docs (Admin only) ---
+
+    @app.get("/openapi.json", include_in_schema=False)
+    def admin_openapi(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+        return app.openapi()
+
+    @app.get("/docs", include_in_schema=False)
+    def admin_docs(_admin: dict[str, Any] = Depends(require_admin)) -> HTMLResponse:
+        return get_swagger_ui_html(
+            openapi_url="/openapi.json", title="RepresentativeChecker — API Docs"
+        )
 
     # --- Authentication ---
 
@@ -616,6 +632,17 @@ def create_app(
         attachment: UploadFile | None = File(default=None),
         user: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
+        # Validate text fields before reading up to 25 MB of attachment data
+        if surface not in ("app", "website"):
+            raise ValidationError("Surface must be 'app' or 'website'.")
+        if not device_info.strip():
+            raise ValidationError("Device information cannot be empty.")
+        cleaned_desc = description.strip()
+        if not cleaned_desc:
+            raise ValidationError("Issue description cannot be empty.")
+        if len(cleaned_desc) > 2000:
+            raise ValidationError("Issue description cannot exceed 2000 characters.")
+
         stored_name: str | None = None
         safe_original_name: str | None = None
         content_type: str | None = None

@@ -74,7 +74,13 @@ async function api(path, options = {}) {
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const err = new Error(data.detail || `Request failed (${response.status})`);
+    let message = `Request failed (${response.status})`;
+    if (typeof data.detail === "string") {
+      message = data.detail;
+    } else if (Array.isArray(data.detail) && data.detail.length) {
+      message = data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ");
+    }
+    const err = new Error(message);
     err.status = response.status;
     throw err;
   }
@@ -692,7 +698,7 @@ function renderBugReports() {
               <span class="claim-heading">@${escapeHtml(b.reporter_username)} (${escapeHtml(b.reporter_role)})</span>
             </div>
             <p class="muted" style="margin:0 0 8px;font-size:12.5px"><strong>Device:</strong> ${escapeHtml(b.device_info)}</p>
-            <p style="margin:0 0 12px;white-space:pre-wrap">${escapeHtml(b.description)}</p>
+            <p style="margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(b.description)}</p>
             <div class="review-bar" style="justify-content:space-between">
               <span class="muted" style="font-size:12px">Submitted ${escapeHtml(b.created_at.slice(0, 19).replace("T", " "))} UTC</span>
               <div class="inline-form">
@@ -998,7 +1004,7 @@ function showShell(mode) {
   }
   const docsLink = document.querySelector(".sidebar-link");
   if (docsLink) {
-    docsLink.classList.toggle("hidden", mode === "rep");
+    docsLink.classList.toggle("hidden", mode !== "admin");
   }
 
   // Always reset to the default tab for the active workspace so stale tabs never leak across roles
@@ -1190,6 +1196,10 @@ document.getElementById("logout-btn").addEventListener("click", async () => {
   state.repRequirements = [];
   state.repClaims = [];
   state.repReport = null;
+  const bugsListEl = document.getElementById("admin-bugs-list");
+  if (bugsListEl) bugsListEl.innerHTML = "";
+  const openBugsPill = document.getElementById("open-bugs-pill");
+  if (openBugsPill) openBugsPill.classList.add("hidden");
   showShell("login");
   showToast("Signed out.");
 });
@@ -1468,15 +1478,23 @@ function openBugModal() {
   document.getElementById("bug-description").value = "";
   document.getElementById("bug-attachment").value = "";
   document.getElementById("bug-modal").classList.remove("hidden");
+  document.getElementById("bug-description").focus();
 }
 
 function closeBugModal() {
-  document.getElementById("bug-modal").classList.add("hidden");
+  const modal = document.getElementById("bug-modal");
+  if (!modal.classList.contains("hidden")) {
+    modal.classList.add("hidden");
+    document.getElementById("open-bug-modal-btn")?.focus();
+  }
 }
 
 document.getElementById("open-bug-modal-btn").addEventListener("click", openBugModal);
 document.getElementById("close-bug-modal").addEventListener("click", closeBugModal);
 document.getElementById("cancel-bug-modal").addEventListener("click", closeBugModal);
+document.getElementById("bug-modal").addEventListener("click", (e) => {
+  if (e.target.id === "bug-modal") closeBugModal();
+});
 
 document.getElementById("bugs-segmented").addEventListener("click", (event) => {
   const btn = event.target.closest(".seg-btn");
