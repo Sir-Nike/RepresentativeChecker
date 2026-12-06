@@ -103,6 +103,11 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span>Directory &amp; access</span>
           </button>
+          <button id="nav-bugs-btn" class="nav-item" data-scope="manager" data-tab="bugs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.88 1.88"/><path d="M14.12 3.88L16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
+            <span>Bug reports</span>
+            <span id="open-bugs-pill" class="nav-badge hidden">0</span>
+          </button>
         </nav>
 
         <!-- Rep Navigation -->
@@ -123,6 +128,10 @@
       </div>
 
       <div class="sidebar-footer">
+        <button type="button" id="open-bug-modal-btn" class="btn btn-secondary btn-sm">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span>Report a bug</span>
+        </button>
         <button type="button" id="install-app-btn" class="btn btn-secondary btn-sm hidden">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span>Install app</span>
@@ -432,6 +441,26 @@
             <ul id="list-users" class="entity-list"></ul>
           </div>
         </div>
+
+        <!-- Admin: Bug Reports Inbox -->
+        <div id="manager-tab-bugs" class="panel" data-scope="manager">
+          <header class="page-header">
+            <div>
+              <h1>Bug reports</h1>
+              <p class="page-sub">Review issues submitted by field reps and managers, complete with device context and screenshots or recordings.</p>
+            </div>
+            <div class="header-actions">
+              <div class="segmented" id="bugs-segmented" role="group" aria-label="Filter bug reports">
+                <button type="button" class="seg-btn active" data-status="open">Open</button>
+                <button type="button" class="seg-btn" data-status="in_progress">In progress</button>
+                <button type="button" class="seg-btn" data-status="resolved">Resolved</button>
+                <button type="button" class="seg-btn" data-status="">All</button>
+              </div>
+              <button type="button" id="refresh-bugs-btn" class="btn btn-secondary">Refresh</button>
+            </div>
+          </header>
+          <div id="admin-bugs-list"></div>
+        </div>
       </section>
 
       <!-- REPRESENTATIVE WORKSPACE -->
@@ -561,6 +590,48 @@
       <div class="lightbox-body">
         <img id="lightbox-img" src="" alt="Delivery proof" />
       </div>
+    </div>
+  </div>
+
+  <!-- Report a Bug Modal -->
+  <div id="bug-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bug-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="bug-modal-title">Report a bug</h2>
+        <button type="button" id="close-bug-modal" class="icon-btn" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="form-bug" class="form-stack">
+        <div class="two-col">
+          <div class="field">
+            <label for="bug-surface">Where did this happen?</label>
+            <select name="surface" id="bug-surface" required>
+              <option value="website">Website (browser)</option>
+              <option value="app">Installed app (PWA)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bug-device">Device</label>
+            <input type="text" name="device_info" id="bug-device" placeholder="e.g. iPhone 15, Android Chrome, Desktop" maxlength="250" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="bug-description">Exact issue description</label>
+          <textarea name="description" id="bug-description" rows="4" maxlength="2000" placeholder="Describe what you were doing, what happened, and what you expected..." required></textarea>
+        </div>
+
+        <div class="field">
+          <label for="bug-attachment">Screenshot or screen recording (optional — JPG, PNG, WEBP, MP4, WEBM, MOV up to 25 MB)</label>
+          <input type="file" name="attachment" id="bug-attachment" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="cancel-bug-modal" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Send bug report</button>
+        </div>
+      </form>
     </div>
   </div>
 

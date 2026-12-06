@@ -171,3 +171,23 @@ class ClaimOut(BaseModel):
 class ClaimReviewRequest(BaseModel):
     decision: Literal["approved", "rejected"]
     review_notes: str = Field(default="", max_length=500)
+
+
+class BugReportOut(BaseModel):
+    id: int
+    code: str
+    user_id: int | None = None
+    reporter_username: str
+    reporter_role: str
+    device_info: str
+    surface: Literal["app", "website"]
+    description: str
+    attachment_original_name: str | None = None
+    attachment_content_type: str | None = None
+    attachment_url: str | None = None
+    status: Literal["open", "in_progress", "resolved"]
+    created_at: str
+
+
+class BugReportStatusUpdate(BaseModel):
+    status: Literal["open", "in_progress", "resolved"]

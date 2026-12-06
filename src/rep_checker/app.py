@@ -37,6 +37,8 @@ from rep_checker.db import (
     ValidationError,
 )
 from rep_checker.schemas import (
+    BugReportOut,
+    BugReportStatusUpdate,
     ClaimOut,
     ClaimReviewRequest,
     DeliveryCreate,
@@ -65,6 +67,15 @@ ALLOWED_PROOF_TYPES = {
     "image/webp": ".webp",
     "application/pdf": ".pdf",
 }
+ALLOWED_BUG_ATTACHMENT_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+    "video/quicktime": ".mov",
+}
+MAX_BUG_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
 
 def _extract_token(request: Request) -> str | None:
@@ -594,6 +605,107 @@ def create_app(
             run_in_threadpool(db.list_transactions, rep_id),
         )
         return build_compliance_report(rep, reqs, tras)
+
+    # --- Bug Reports (Submit: any signed-in user; Inbox/Manage: Admin) ---
+
+    @app.post("/api/bug-reports", response_model=BugReportOut, status_code=201)
+    async def submit_bug_report(
+        device_info: str = Form(...),
+        surface: str = Form(...),
+        description: str = Form(...),
+        attachment: UploadFile | None = File(default=None),
+        user: dict[str, Any] = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        stored_name: str | None = None
+        safe_original_name: str | None = None
+        content_type: str | None = None
+        data: bytes | None = None
+
+        if attachment is not None and attachment.filename:
+            content_type = (attachment.content_type or "").lower()
+            if content_type not in ALLOWED_BUG_ATTACHMENT_TYPES:
+                raise ValidationError(
+                    "Attachment must be a JPG, PNG, WEBP image or MP4, WEBM, MOV video."
+                )
+            chunks: list[bytes] = []
+            total_bytes = 0
+            while True:
+                chunk = await attachment.read(64 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_BUG_ATTACHMENT_BYTES:
+                    raise ValidationError("Attachment exceeds the 25 MB size limit.")
+                chunks.append(chunk)
+            data = b"".join(chunks)
+            if not data:
+                raise ValidationError("Uploaded attachment is empty.")
+            if not verify_file_signature(data, content_type):
+                raise ValidationError(
+                    "Uploaded file contents do not match its declared image/video format."
+                )
+            ext = ALLOWED_BUG_ATTACHMENT_TYPES[content_type]
+            stored_name = f"bug_{uuid.uuid4().hex}{ext}"
+            safe_original_name = Path(attachment.filename).name[:180] or f"bug{ext}"
+
+        def _persist_bug() -> dict[str, Any]:
+            dest = resolved_upload_dir / stored_name if stored_name else None
+            if dest is not None and data is not None:
+                dest.write_bytes(data)
+            try:
+                return db.create_bug_report(
+                    user_id=user["id"],
+                    reporter_username=user["username"],
+                    reporter_role=user["role"],
+                    device_info=device_info,
+                    surface=surface,
+                    description=description,
+                    attachment_filename=stored_name,
+                    attachment_original_name=safe_original_name,
+                    attachment_content_type=content_type,
+                )
+            except Exception:
+                if dest is not None:
+                    dest.unlink(missing_ok=True)
+                raise
+
+        return await run_in_threadpool(_persist_bug)
+
+    @app.get("/api/bug-reports", response_model=list[BugReportOut])
+    def list_bug_reports(
+        status: str | None = Query(default=None),
+        _admin: dict[str, Any] = Depends(require_admin),
+    ) -> list[dict[str, Any]]:
+        return db.list_bug_reports(status=status)
+
+    @app.patch("/api/bug-reports/{bug_id}", response_model=BugReportOut)
+    def update_bug_report_status(
+        bug_id: int,
+        payload: BugReportStatusUpdate,
+        _admin: dict[str, Any] = Depends(require_admin),
+    ) -> dict[str, Any]:
+        return db.update_bug_report_status(bug_id, payload.status)
+
+    @app.get("/api/bug-reports/{bug_id}/attachment")
+    def get_bug_report_attachment(
+        bug_id: int,
+        _admin: dict[str, Any] = Depends(require_admin),
+    ) -> FileResponse:
+        report = db.get_bug_report(bug_id)
+        if not report["attachment_filename"]:
+            raise HTTPException(status_code=404, detail="No attachment for this bug report.")
+        base_dir = resolved_upload_dir.resolve()
+        file_path = (resolved_upload_dir / report["attachment_filename"]).resolve()
+        if not file_path.is_relative_to(base_dir) or not file_path.exists():
+            raise HTTPException(status_code=404, detail="Attachment file not found.")
+        safe_name = Path(report["attachment_original_name"] or file_path.name).name
+        return FileResponse(
+            file_path,
+            media_type=report["attachment_content_type"] or "application/octet-stream",
+            content_disposition_type="inline",
+            filename=safe_name,
+            headers={"Content-Security-Policy": "sandbox"},
+        )
 
     # --- Static Frontend ---
 

@@ -19,6 +19,8 @@ A full-stack **FastAPI + PostgreSQL** installable Progressive Web App (PWA) for 
   - Surfaces **GPS Verified**, **GPS Out of Range**, and **No GPS** badges with OpenStreetMap links in the Verification Queue.
 - **Installable Progressive Web App (PWA)**:
   - Installable directly on Desktop (Chrome/Edge), Android, and iOS home screens (`manifest.webmanifest`, service worker `/sw.js`, standalone app window).
+- **Built-in Bug Reporting & Admin Inbox**:
+  - Any signed-in user can click **Report a bug** to submit issues with auto-detected platform (`Installed app` vs `Website`), device info, exact description, and optional screenshot or screen recording (up to 25 MB) directly into the self-hosted Admin **Bug reports** inbox.
 - **PostgreSQL + Parallelized Backend**:
   - Connection-pooled PostgreSQL 16 (`psycopg` v3 + `psycopg_pool`) with row-level `FOR UPDATE` locking, multi-worker Uvicorn support (`WORKERS`), and parallelized compliance report queries (`asyncio.gather`).
   - Zero-config SQLite fallback for offline local development and fast unit tests.

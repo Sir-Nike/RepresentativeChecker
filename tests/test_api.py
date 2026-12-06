@@ -623,3 +623,74 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
     )
     assert approve_res.status_code == 200
     assert approve_res.json()["status"] == "approved"
+
+
+def test_bug_report_submission_and_admin_inbox(tmp_path):
+    app = create_app(db_path=tmp_path / "bug_test.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+    admin_hdr = _login(client, "admin", "admin123")
+
+    loc = client.post("/api/locations", json={"name": "Kochi"}, headers=admin_hdr).json()
+    client.post(
+        "/api/representatives",
+        json={"name": "Maya", "location_id": loc["id"], "username": "maya", "password": "pw123"},
+        headers=admin_hdr,
+    )
+    client.post(
+        "/api/users",
+        json={"username": "mgr_bug", "password": "pw123", "role": "manager"},
+        headers=admin_hdr,
+    )
+    rep_hdr = _login(client, "maya", "pw123")
+    mgr_hdr = _login(client, "mgr_bug", "pw123")
+
+    # Rep submits bug report from installed app with valid MP4 header
+    fake_mp4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00"
+    r_bug = client.post(
+        "/api/bug-reports",
+        data={
+            "device_info": "Android Chrome (390x844)",
+            "surface": "app",
+            "description": "GPS capture button stayed on Acquiring GPS indoors.",
+        },
+        files={"attachment": ("screen.mp4", fake_mp4, "video/mp4")},
+        headers=rep_hdr,
+    )
+    assert r_bug.status_code == 201, r_bug.text
+    bug1 = r_bug.json()
+    assert bug1["code"] == "BUG0001"
+    assert bug1["surface"] == "app"
+    assert bug1["attachment_url"] == f"/api/bug-reports/{bug1['id']}/attachment"
+
+    # Spoofed video file is rejected with 400
+    bad_bug = client.post(
+        "/api/bug-reports",
+        data={
+            "device_info": "Desktop Chrome",
+            "surface": "website",
+            "description": "Testing spoofed upload",
+        },
+        files={"attachment": ("fake.mp4", b"not a real mp4 file", "video/mp4")},
+        headers=mgr_hdr,
+    )
+    assert bad_bug.status_code == 400
+
+    # Rep & manager cannot view the admin bug inbox
+    assert client.get("/api/bug-reports", headers=rep_hdr).status_code == 403
+    assert client.get("/api/bug-reports", headers=mgr_hdr).status_code == 403
+
+    # Admin sees bug report, downloads sandboxed attachment, and resolves it
+    bugs = client.get("/api/bug-reports?status=open", headers=admin_hdr).json()
+    assert len(bugs) == 1
+    att = client.get(bug1["attachment_url"], headers=admin_hdr)
+    assert att.status_code == 200
+    assert att.content == fake_mp4
+    assert att.headers["content-security-policy"] == "sandbox"
+
+    upd = client.patch(
+        f"/api/bug-reports/{bug1['id']}",
+        json={"status": "resolved"},
+        headers=admin_hdr,
+    )
+    assert upd.status_code == 200
+    assert upd.json()["status"] == "resolved"

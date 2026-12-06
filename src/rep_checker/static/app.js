@@ -1,6 +1,7 @@
 const state = {
   user: null,
   claimFilter: "pending",
+  bugFilter: "open",
   claimSearch: "",
   claimGeoFilter: "",
   dirSearch: "",
@@ -15,6 +16,7 @@ const state = {
   requirements: [],
   users: [],
   claims: [],
+  bugReports: [],
   repRequirements: [],
   repClaims: [],
   repReport: null,
@@ -638,7 +640,99 @@ async function refreshManager() {
   renderManagerDirectory();
   renderDeliveryTable("table-requirements", "req-total-count", state.requirements, "requirements", state.reqSearch);
   renderDeliveryTable("table-transactions", "tra-total-count", state.transactions, "transactions", state.traSearch);
-  await Promise.all([loadManagerClaims(), loadManagerReport()]);
+  await Promise.all([
+    loadManagerClaims(),
+    loadManagerReport(),
+    isAdmin ? loadBugReports() : Promise.resolve(),
+  ]);
+}
+
+function renderBugReports() {
+  const container = document.getElementById("admin-bugs-list");
+  if (!container) return;
+  if (!state.bugReports.length) {
+    container.innerHTML = `<div class="empty-state">No bug reports in this view.</div>`;
+    return;
+  }
+
+  const statusMap = {
+    open: ["pill-bad", "Open"],
+    in_progress: ["pill-warn", "In progress"],
+    resolved: ["pill-ok", "Resolved"],
+  };
+
+  container.innerHTML = state.bugReports
+    .map((b) => {
+      const [cls, label] = statusMap[b.status] || ["pill-neutral", b.status];
+      const surfaceLabel = b.surface === "app" ? "Installed app" : "Website";
+      let mediaHtml = "";
+      if (b.attachment_url && b.attachment_content_type) {
+        if (b.attachment_content_type.startsWith("image/")) {
+          mediaHtml = `<div class="proof-thumb">
+            <button type="button" class="proof-img-btn" data-action="lightbox" data-url="${escapeHtml(b.attachment_url)}" data-title="${escapeHtml(b.code)} (${escapeHtml(b.attachment_original_name || "screenshot")})" aria-label="Zoom screenshot ${escapeHtml(b.code)}">
+              <img src="${escapeHtml(b.attachment_url)}" alt="Bug attachment ${escapeHtml(b.code)}" />
+            </button>
+            <span class="proof-filename">${escapeHtml(b.attachment_original_name || "screenshot")}</span>
+          </div>`;
+        } else {
+          mediaHtml = `<div class="proof-thumb">
+            <video controls preload="metadata" style="width:100%;max-height:160px;border-radius:var(--radius-sm);background:#000" src="${escapeHtml(b.attachment_url)}"></video>
+            <a class="btn btn-secondary btn-sm" style="margin-top:6px" href="${escapeHtml(b.attachment_url)}" target="_blank" rel="noopener">Open video</a>
+          </div>`;
+        }
+      }
+
+      return `<div class="claim-card">
+        <div class="claim-layout" style="${mediaHtml ? "" : "grid-template-columns:1fr"}">
+          <div>
+            <div class="claim-top">
+              <span class="code-badge">${escapeHtml(b.code)}</span>
+              <span class="pill ${cls}">${label}</span>
+              <span class="pill pill-info">${surfaceLabel}</span>
+              <span class="claim-heading">@${escapeHtml(b.reporter_username)} (${escapeHtml(b.reporter_role)})</span>
+            </div>
+            <p class="muted" style="margin:0 0 8px;font-size:12.5px"><strong>Device:</strong> ${escapeHtml(b.device_info)}</p>
+            <p style="margin:0 0 12px;white-space:pre-wrap">${escapeHtml(b.description)}</p>
+            <div class="review-bar" style="justify-content:space-between">
+              <span class="muted" style="font-size:12px">Submitted ${escapeHtml(b.created_at.slice(0, 19).replace("T", " "))} UTC</span>
+              <div class="inline-form">
+                ${b.status !== "open" ? `<button class="btn btn-secondary btn-sm" data-action="bug-status" data-id="${b.id}" data-status="open">Reopen</button>` : ""}
+                ${b.status !== "in_progress" ? `<button class="btn btn-secondary btn-sm" data-action="bug-status" data-id="${b.id}" data-status="in_progress">Mark in progress</button>` : ""}
+                ${b.status !== "resolved" ? `<button class="btn btn-approve btn-sm" data-action="bug-status" data-id="${b.id}" data-status="resolved">Mark resolved</button>` : ""}
+              </div>
+            </div>
+          </div>
+          ${mediaHtml}
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+async function loadBugReports() {
+  let filtered;
+  let openList;
+  if (state.bugFilter === "open") {
+    filtered = await api("/api/bug-reports?status=open");
+    openList = filtered;
+  } else {
+    const query = state.bugFilter ? `?status=${encodeURIComponent(state.bugFilter)}` : "";
+    [filtered, openList] = await Promise.all([
+      api(`/api/bug-reports${query}`),
+      api("/api/bug-reports?status=open"),
+    ]);
+  }
+  state.bugReports = filtered;
+  const pill = document.getElementById("open-bugs-pill");
+  if (pill) {
+    if (openList.length > 0) {
+      pill.textContent = String(openList.length);
+      pill.classList.remove("hidden");
+    } else {
+      pill.classList.add("hidden");
+    }
+  }
+  renderBugReports();
 }
 
 // --- Representative Rendering ---
@@ -898,6 +992,10 @@ function showShell(mode) {
   if (dirNavBtn) {
     dirNavBtn.classList.toggle("hidden", mode !== "admin");
   }
+  const bugsNavBtn = document.getElementById("nav-bugs-btn");
+  if (bugsNavBtn) {
+    bugsNavBtn.classList.toggle("hidden", mode !== "admin");
+  }
   const docsLink = document.querySelector(".sidebar-link");
   if (docsLink) {
     docsLink.classList.toggle("hidden", mode === "rep");
@@ -984,6 +1082,24 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  if (action === "bug-status") {
+    const bugId = Number(trigger.dataset.id);
+    const nextStatus = trigger.dataset.status;
+    await withBusy(trigger, "Updating...", async () => {
+      try {
+        await api(`/api/bug-reports/${bugId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        showToast("Bug report status updated.");
+        await loadBugReports();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+    return;
+  }
+
   if (action === "review") {
     const claimId = Number(trigger.dataset.id);
     const decision = trigger.dataset.decision;
@@ -1011,6 +1127,7 @@ document.addEventListener("click", async (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeClaimModal();
+    closeBugModal();
     closeLightbox();
     closeConfirm(false);
   }
@@ -1069,6 +1186,7 @@ document.getElementById("logout-btn").addEventListener("click", async () => {
   state.requirements = [];
   state.users = [];
   state.claims = [];
+  state.bugReports = [];
   state.repRequirements = [];
   state.repClaims = [];
   state.repReport = null;
@@ -1321,6 +1439,81 @@ bindManagerForm("form-transaction", "/api/transactions", (d) => ({
   sample_count: Number(d.sample_count),
   date: d.date,
 }));
+
+// --- Bug Report Modal ---
+
+function detectDeviceSummary() {
+  const ua = navigator.userAgent || "Unknown browser";
+  let os = "Unknown OS";
+  if (/Android/i.test(ua)) os = "Android";
+  else if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS";
+  else if (/Windows/i.test(ua)) os = "Windows";
+  else if (/Mac OS X/i.test(ua)) os = "macOS";
+  else if (/Linux/i.test(ua)) os = "Linux";
+
+  let browser = "Browser";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/Chrome\//i.test(ua)) browser = "Chrome";
+  else if (/Firefox\//i.test(ua)) browser = "Firefox";
+  else if (/Safari\//i.test(ua)) browser = "Safari";
+
+  return `${os} ${browser} (${window.innerWidth}x${window.innerHeight})`;
+}
+
+function openBugModal() {
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches || Boolean(window.navigator.standalone);
+  document.getElementById("bug-surface").value = isStandalone ? "app" : "website";
+  document.getElementById("bug-device").value = detectDeviceSummary();
+  document.getElementById("bug-description").value = "";
+  document.getElementById("bug-attachment").value = "";
+  document.getElementById("bug-modal").classList.remove("hidden");
+}
+
+function closeBugModal() {
+  document.getElementById("bug-modal").classList.add("hidden");
+}
+
+document.getElementById("open-bug-modal-btn").addEventListener("click", openBugModal);
+document.getElementById("close-bug-modal").addEventListener("click", closeBugModal);
+document.getElementById("cancel-bug-modal").addEventListener("click", closeBugModal);
+
+document.getElementById("bugs-segmented").addEventListener("click", (event) => {
+  const btn = event.target.closest(".seg-btn");
+  if (!btn) return;
+  document.querySelectorAll("#bugs-segmented .seg-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  state.bugFilter = btn.dataset.status;
+  loadBugReports().catch((err) => showToast(err.message, "error"));
+});
+
+document.getElementById("refresh-bugs-btn").addEventListener("click", (e) =>
+  withBusy(e.currentTarget, "Refreshing...", () =>
+    loadBugReports().catch((err) => showToast(err.message, "error"))
+  )
+);
+
+document.getElementById("form-bug").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submitBtn = event.target.querySelector('button[type="submit"]');
+  const formData = new FormData(event.target);
+  const fileInputEl = document.getElementById("bug-attachment");
+  if (!fileInputEl.files || fileInputEl.files.length === 0) {
+    formData.delete("attachment");
+  }
+  await withBusy(submitBtn, "Sending...", async () => {
+    try {
+      await api("/api/bug-reports", { method: "POST", body: formData });
+      closeBugModal();
+      showToast("Bug report sent. Thank you!");
+      if (state.user && state.user.role === "admin") {
+        await loadBugReports();
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+});
 
 // --- PWA Installation & Service Worker ---
 

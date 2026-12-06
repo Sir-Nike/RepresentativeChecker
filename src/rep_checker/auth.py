@@ -95,4 +95,10 @@ def verify_file_signature(data: bytes, content_type: str) -> bool:
         return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
     if content_type == "application/pdf":
         return data.startswith(b"%PDF-")
+    if content_type == "video/mp4":
+        return len(data) >= 12 and data[4:8] == b"ftyp"
+    if content_type == "video/quicktime":
+        return len(data) >= 12 and data[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free")
+    if content_type == "video/webm":
+        return data.startswith(b"\x1a\x45\xdf\xa3")
     return False
