@@ -1,6 +1,10 @@
 const state = {
   user: null,
   claimFilter: "pending",
+  claimSearch: "",
+  claimGeoFilter: "",
+  dirSearch: "",
+  repReqFilter: "all",
   reqSearch: "",
   traSearch: "",
   locations: [],
@@ -17,6 +21,21 @@ const state = {
 };
 
 let confirmResolver = null;
+let previewObjectUrl = null;
+let geoRequestToken = 0;
+
+async function withBusy(btn, busyText, fn) {
+  if (!btn) return fn();
+  const prevText = btn.textContent;
+  btn.disabled = true;
+  if (busyText) btn.textContent = busyText;
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+}
 
 // --- Utilities ---
 
@@ -53,7 +72,9 @@ async function api(path, options = {}) {
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.detail || `Request failed (${response.status})`);
+    const err = new Error(data.detail || `Request failed (${response.status})`);
+    err.status = response.status;
+    throw err;
   }
   return data;
 }
@@ -67,6 +88,31 @@ function statusPill(status) {
   };
   const [cls, label] = map[status] || ["pill-neutral", status];
   return `<span class="pill ${cls}">${label}</span>`;
+}
+
+function geoPill(claim) {
+  if (claim.location_status === "verified") {
+    const dist = claim.distance_km != null ? ` (${claim.distance_km.toFixed(2)} km)` : "";
+    return `<span class="pill pill-ok" title="Device GPS verified within allowed radius">GPS Verified${dist}</span>`;
+  }
+  if (claim.location_status === "out_of_range") {
+    const dist = claim.distance_km != null ? ` (${claim.distance_km.toFixed(1)} km away)` : "";
+    return `<span class="pill pill-bad" title="Device GPS outside allowed radius">GPS Out of Range${dist}</span>`;
+  }
+  if (claim.latitude != null && claim.longitude != null) {
+    return `<span class="pill pill-info" title="GPS captured, no reference coordinates">GPS Logged</span>`;
+  }
+  return `<span class="pill pill-neutral" title="No device GPS attached">No GPS</span>`;
+}
+
+function renderGeoDetails(claim) {
+  if (claim.latitude == null || claim.longitude == null) return "";
+  const lat = claim.latitude.toFixed(5);
+  const lon = claim.longitude.toFixed(5);
+  const acc = claim.location_accuracy_m != null ? ` (±${Math.round(claim.location_accuracy_m)}m)` : "";
+  const dist = claim.distance_km != null ? `, ${claim.distance_km.toFixed(2)} km from target` : "";
+  const mapUrl = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lon)}#map=15/${encodeURIComponent(lat)}/${encodeURIComponent(lon)}`;
+  return `<p class="muted" style="margin:0 0 6px;font-size:12.5px"><strong>Device GPS:</strong> <a class="geo-link" href="${mapUrl}" target="_blank" rel="noopener">${lat}, ${lon}</a>${acc}${dist}</p>`;
 }
 
 function populateSelect(selectEl, items, labelFn, placeholder) {
@@ -223,7 +269,9 @@ function renderProofThumb(claim) {
   const isImage = claim.proof_content_type.startsWith("image/");
   if (isImage) {
     return `<div class="proof-thumb">
-      <img src="${escapeHtml(claim.proof_url)}" alt="Proof ${escapeHtml(claim.code)}" data-action="lightbox" data-url="${escapeHtml(claim.proof_url)}" data-title="${escapeHtml(claim.code)} — ${escapeHtml(claim.proof_original_name)}" />
+      <button type="button" class="proof-img-btn" data-action="lightbox" data-url="${escapeHtml(claim.proof_url)}" data-title="${escapeHtml(claim.code)} (${escapeHtml(claim.proof_original_name)})" aria-label="Zoom proof ${escapeHtml(claim.code)}">
+        <img src="${escapeHtml(claim.proof_url)}" alt="Proof ${escapeHtml(claim.code)}" />
+      </button>
       <span class="proof-filename" title="${escapeHtml(claim.proof_original_name)}">${escapeHtml(claim.proof_original_name)}</span>
     </div>`;
   }
@@ -237,25 +285,43 @@ function renderProofThumb(claim) {
 // --- Manager Rendering ---
 
 function renderManagerDirectory() {
-  document.getElementById("loc-count").textContent = String(state.locations.length);
-  document.getElementById("med-count").textContent = String(state.medicines.length);
-  document.getElementById("doc-count").textContent = String(state.doctors.length);
-  document.getElementById("rep-count").textContent = String(state.representatives.length);
-  document.getElementById("user-count").textContent = String(state.users.length);
+  const q = state.dirSearch.trim().toLowerCase();
+  const match = (text) => !q || String(text ?? "").toLowerCase().includes(q);
 
-  document.getElementById("list-locations").innerHTML = state.locations.length
-    ? state.locations
+  const locs = state.locations.filter((l) => match(l.name) || match(l.code));
+  const meds = state.medicines.filter((m) => match(m.name) || match(m.code));
+  const docs = state.doctors.filter(
+    (d) => match(d.name) || match(d.code) || match(d.location_name)
+  );
+  const reps = state.representatives.filter(
+    (r) => match(r.name) || match(r.code) || match(r.location_name) || match(r.username)
+  );
+  const users = state.users.filter(
+    (u) => match(u.username) || match(u.role) || match(u.rep_name)
+  );
+
+  document.getElementById("loc-count").textContent = String(locs.length);
+  document.getElementById("med-count").textContent = String(meds.length);
+  document.getElementById("doc-count").textContent = String(docs.length);
+  document.getElementById("rep-count").textContent = String(reps.length);
+  document.getElementById("user-count").textContent = String(users.length);
+
+  document.getElementById("list-locations").innerHTML = locs.length
+    ? locs
         .map(
           (l) => `<li>
-            <span class="entity-primary"><span class="code-badge">${escapeHtml(l.code)}</span>${escapeHtml(l.name)}</span>
+            <span class="entity-primary">
+              <span class="code-badge">${escapeHtml(l.code)}</span>${escapeHtml(l.name)}
+              ${l.latitude != null && l.longitude != null ? `<span class="muted" style="font-size:11.5px">(${l.latitude.toFixed(2)}, ${l.longitude.toFixed(2)}, ${l.radius_km} km)</span>` : ""}
+            </span>
             <button class="btn btn-danger-ghost" data-action="delete" data-resource="locations" data-id="${l.id}" data-label="${escapeHtml(l.name)}">Delete</button>
           </li>`
         )
         .join("")
-    : `<li class="muted">No territories added yet.</li>`;
+    : `<li class="muted">${q ? "No matching territories." : "No territories added yet."}</li>`;
 
-  document.getElementById("list-medicines").innerHTML = state.medicines.length
-    ? state.medicines
+  document.getElementById("list-medicines").innerHTML = meds.length
+    ? meds
         .map(
           (m) => `<li>
             <span class="entity-primary"><span class="code-badge">${escapeHtml(m.code)}</span>${escapeHtml(m.name)}</span>
@@ -263,21 +329,25 @@ function renderManagerDirectory() {
           </li>`
         )
         .join("")
-    : `<li class="muted">No medicines added yet.</li>`;
+    : `<li class="muted">${q ? "No matching medicines." : "No medicines added yet."}</li>`;
 
-  document.getElementById("list-doctors").innerHTML = state.doctors.length
-    ? state.doctors
+  document.getElementById("list-doctors").innerHTML = docs.length
+    ? docs
         .map(
           (d) => `<li>
-            <span class="entity-primary"><span class="code-badge">${escapeHtml(d.code)}</span>Dr. ${escapeHtml(d.name)} <span class="muted">${escapeHtml(d.location_name)}</span></span>
+            <span class="entity-primary">
+              <span class="code-badge">${escapeHtml(d.code)}</span>Dr. ${escapeHtml(d.name)}
+              <span class="muted">${escapeHtml(d.location_name)}</span>
+              ${d.latitude != null && d.longitude != null ? `<span class="muted" style="font-size:11.5px">(${d.latitude.toFixed(3)}, ${d.longitude.toFixed(3)})</span>` : ""}
+            </span>
             <button class="btn btn-danger-ghost" data-action="delete" data-resource="doctors" data-id="${d.id}" data-label="Dr. ${escapeHtml(d.name)}">Delete</button>
           </li>`
         )
         .join("")
-    : `<li class="muted">No doctors added yet.</li>`;
+    : `<li class="muted">${q ? "No matching doctors." : "No doctors added yet."}</li>`;
 
-  document.getElementById("list-representatives").innerHTML = state.representatives.length
-    ? state.representatives
+  document.getElementById("list-representatives").innerHTML = reps.length
+    ? reps
         .map(
           (r) => `<li>
             <span class="entity-primary">
@@ -290,41 +360,104 @@ function renderManagerDirectory() {
           </li>`
         )
         .join("")
-    : `<li class="muted">No representatives added yet.</li>`;
+    : `<li class="muted">${q ? "No matching representatives." : "No representatives added yet."}</li>`;
 
-  document.getElementById("list-users").innerHTML = state.users
-    .map(
-      (u) => `<li>
-        <span class="entity-primary">
-          <strong>@${escapeHtml(u.username)}</strong>
-          <span class="pill ${u.role === "manager" ? "pill-info" : "pill-neutral"}">${escapeHtml(u.role)}</span>
-          ${u.rep_name ? `<span class="muted">Linked to ${escapeHtml(u.rep_name)}</span>` : ""}
-        </span>
-        ${
-          u.id !== state.user.id
-            ? `<button class="btn btn-danger-ghost" data-action="delete" data-resource="users" data-id="${u.id}" data-label="@${escapeHtml(u.username)}">Delete</button>`
-            : `<span class="muted">Signed in</span>`
-        }
-      </li>`
-    )
-    .join("");
+  document.getElementById("list-users").innerHTML = users.length
+    ? users
+        .map(
+          (u) => `<li>
+            <span class="entity-primary">
+              <strong>@${escapeHtml(u.username)}</strong>
+              <span class="pill ${u.role === "admin" ? "pill-ok" : u.role === "manager" ? "pill-info" : "pill-neutral"}">${escapeHtml(u.role)}</span>
+              ${u.rep_name ? `<span class="muted">Linked to ${escapeHtml(u.rep_name)}</span>` : ""}
+            </span>
+            ${
+              u.id !== state.user.id
+                ? `<button class="btn btn-danger-ghost" data-action="delete" data-resource="users" data-id="${u.id}" data-label="@${escapeHtml(u.username)}">Delete</button>`
+                : `<span class="muted">Signed in</span>`
+            }
+          </li>`
+        )
+        .join("")
+    : `<li class="muted">No matching accounts.</li>`;
 
   populateSelect(document.getElementById("doc-loc-select"), state.locations, (l) => l.name, "Add a territory first");
   populateSelect(document.getElementById("rep-loc-select"), state.locations, (l) => l.name, "Add a territory first");
   populateSelect(document.getElementById("req-rep-select"), state.representatives, (r) => `${r.name} (${r.location_name})`, "Add a representative first");
   populateSelect(document.getElementById("tra-rep-select"), state.representatives, (r) => `${r.name} (${r.location_name})`, "Add a representative first");
-  populateSelect(document.getElementById("req-med-select"), state.medicines, (m) => m.name, "Add a medicine first");
   populateSelect(document.getElementById("tra-med-select"), state.medicines, (m) => m.name, "Add a medicine first");
-  populateSelect(document.getElementById("report-rep-select"), state.representatives, (r) => `${r.code} · ${r.name} (${r.location_name})`, "No representatives");
+  populateSelect(document.getElementById("report-rep-select"), state.representatives, (r) => `${r.code} - ${r.name} (${r.location_name})`, "No representatives");
   populateSelect(
     document.getElementById("user-rep-select"),
     state.representatives.filter((r) => !r.username),
-    (r) => `${r.code} · ${r.name}`,
+    (r) => `${r.code} - ${r.name}`,
     "All reps have accounts"
   );
 
   syncDoctorSelectForRep("req-rep-select", "req-doc-select");
   syncDoctorSelectForRep("tra-rep-select", "tra-doc-select");
+  syncReqMedicineRows();
+}
+
+function updateMedRowRemoveButtons() {
+  const container = document.getElementById("req-medicine-rows");
+  if (!container) return;
+  const rows = container.querySelectorAll(".med-row");
+  rows.forEach((row) => {
+    const btn = row.querySelector(".med-row-remove");
+    if (btn) btn.classList.toggle("hidden", rows.length <= 1);
+  });
+}
+
+function buildReqMedicineRow(selectedMedId = "", sampleCount = 10) {
+  const row = document.createElement("div");
+  row.className = "med-row";
+
+  const select = document.createElement("select");
+  select.className = "req-med-item";
+  select.setAttribute("aria-label", "Medicine");
+  select.required = true;
+  populateSelect(select, state.medicines, (m) => m.name, "No medicines available");
+  if (selectedMedId) select.value = String(selectedMedId);
+
+  const countInput = document.createElement("input");
+  countInput.type = "number";
+  countInput.className = "req-count-item";
+  countInput.setAttribute("aria-label", "Samples");
+  countInput.min = "0";
+  countInput.value = String(sampleCount);
+  countInput.placeholder = "Samples";
+  countInput.required = true;
+
+  const rmBtn = document.createElement("button");
+  rmBtn.type = "button";
+  rmBtn.className = "btn btn-danger-ghost med-row-remove";
+  rmBtn.textContent = "Remove";
+  rmBtn.addEventListener("click", () => {
+    row.remove();
+    updateMedRowRemoveButtons();
+  });
+
+  row.appendChild(select);
+  row.appendChild(countInput);
+  row.appendChild(rmBtn);
+  return row;
+}
+
+function syncReqMedicineRows() {
+  const container = document.getElementById("req-medicine-rows");
+  if (!container) return;
+  const existing = container.querySelectorAll(".med-row");
+  if (existing.length === 0) {
+    container.appendChild(buildReqMedicineRow("", 10));
+    updateMedRowRemoveButtons();
+    return;
+  }
+  existing.forEach((row) => {
+    const sel = row.querySelector(".req-med-item");
+    if (sel) populateSelect(sel, state.medicines, (m) => m.name, "No medicines available");
+  });
+  updateMedRowRemoveButtons();
 }
 
 function renderDeliveryTable(tbodyId, countId, rows, resource, query) {
@@ -364,12 +497,38 @@ function renderDeliveryTable(tbodyId, countId, rows, resource, query) {
 
 function renderManagerClaims() {
   const container = document.getElementById("manager-claims-list");
-  if (!state.claims.length) {
-    container.innerHTML = `<div class="empty-state">No submissions in this view.</div>`;
+  const q = state.claimSearch.trim().toLowerCase();
+  const geo = state.claimGeoFilter;
+  const visible = state.claims.filter((c) => {
+    if (geo && c.location_status !== geo) return false;
+    if (!q) return true;
+    return (
+      c.code.toLowerCase().includes(q) ||
+      c.rep_name.toLowerCase().includes(q) ||
+      c.doctor_name.toLowerCase().includes(q) ||
+      c.medicine_name.toLowerCase().includes(q) ||
+      c.location_name.toLowerCase().includes(q)
+    );
+  });
+
+  const summaryEl = document.getElementById("claims-visible-count");
+  if (summaryEl) {
+    summaryEl.textContent =
+      visible.length === state.claims.length
+        ? `${visible.length} submissions`
+        : `Showing ${visible.length} of ${state.claims.length}`;
+  }
+
+  if (!visible.length) {
+    container.innerHTML = `<div class="empty-state">${
+      state.claims.length
+        ? "No submissions match your current search or GPS filter."
+        : "No submissions in this view."
+    }</div>`;
     return;
   }
 
-  container.innerHTML = state.claims
+  container.innerHTML = visible
     .map((c) => {
       const hasDiff =
         c.sample_count !== c.required_sample_count || c.delivery_date !== c.required_date;
@@ -383,8 +542,7 @@ function renderManagerClaims() {
             </div>`
           : `<div class="review-bar" style="justify-content:space-between">
               <span class="muted">
-                Reviewed by <strong>@${escapeHtml(c.reviewed_by_username || "manager")}</strong>
-                ${c.review_notes ? ` · "${escapeHtml(c.review_notes)}"` : ""}
+                Reviewed by <strong>@${escapeHtml(c.reviewed_by_username || "manager")}</strong>${c.review_notes ? `: "${escapeHtml(c.review_notes)}"` : ""}
               </span>
               ${c.transaction_code ? `<span class="code-badge">Logged ${escapeHtml(c.transaction_code)}</span>` : ""}
             </div>`;
@@ -395,23 +553,25 @@ function renderManagerClaims() {
             <div class="claim-top">
               <span class="code-badge">${escapeHtml(c.code)}</span>
               ${statusPill(c.status)}
-              <span class="claim-heading">${escapeHtml(c.rep_name)} &rarr; Dr. ${escapeHtml(c.doctor_name)}</span>
+              ${geoPill(c)}
+              <span class="claim-heading">${escapeHtml(c.rep_name)} to Dr. ${escapeHtml(c.doctor_name)}</span>
               <span class="muted">(${escapeHtml(c.location_name)})</span>
             </div>
 
             <div class="diff-grid">
               <div class="diff-box">
-                <div class="diff-label">Assigned Requirement · ${escapeHtml(c.requirement_code)}</div>
+                <div class="diff-label">Assigned requirement (${escapeHtml(c.requirement_code)})</div>
                 <div><strong>${escapeHtml(c.medicine_name)}</strong></div>
-                <div>${c.required_sample_count} samples · ${escapeHtml(c.required_date)}</div>
+                <div>${c.required_sample_count} samples on ${escapeHtml(c.required_date)}</div>
               </div>
               <div class="diff-box ${hasDiff ? "mismatch" : ""}">
-                <div class="diff-label">Claimed Delivery ${hasDiff ? "· Differs from Requirement" : "· Exact Match"}</div>
+                <div class="diff-label">Claimed delivery (${hasDiff ? "differs from requirement" : "exact match"})</div>
                 <div><strong>${escapeHtml(c.medicine_name)}</strong></div>
-                <div>${c.sample_count} samples · ${escapeHtml(c.delivery_date)}</div>
+                <div>${c.sample_count} samples on ${escapeHtml(c.delivery_date)}</div>
               </div>
             </div>
 
+            ${renderGeoDetails(c)}
             ${c.notes ? `<p class="muted" style="margin:0;font-size:13px"><strong>Rep Notes:</strong> ${escapeHtml(c.notes)}</p>` : ""}
             ${footerHtml}
           </div>
@@ -423,11 +583,18 @@ function renderManagerClaims() {
 }
 
 async function loadManagerClaims() {
-  const query = state.claimFilter ? `?status=${encodeURIComponent(state.claimFilter)}` : "";
-  const [filtered, pending] = await Promise.all([
-    api(`/api/claims${query}`),
-    api("/api/claims?status=pending"),
-  ]);
+  let filtered;
+  let pending;
+  if (state.claimFilter === "pending") {
+    filtered = await api("/api/claims?status=pending");
+    pending = filtered;
+  } else {
+    const query = state.claimFilter ? `?status=${encodeURIComponent(state.claimFilter)}` : "";
+    [filtered, pending] = await Promise.all([
+      api(`/api/claims${query}`),
+      api("/api/claims?status=pending"),
+    ]);
+  }
   state.claims = filtered;
   const pill = document.getElementById("pending-count-pill");
   if (pending.length > 0) {
@@ -443,14 +610,20 @@ async function loadManagerReport() {
   const container = document.getElementById("report-content");
   const repId = document.getElementById("report-rep-select").value;
   if (!repId) {
-    container.innerHTML = `<div class="empty-state">Add a representative in Directory &amp; Access to view compliance reports.</div>`;
+    container.innerHTML = `<div class="empty-state">Add a representative in Directory &amp; access to view compliance reports.</div>`;
     return;
   }
-  const report = await api(`/api/reports/${repId}`);
-  container.innerHTML = renderReportHtml(report);
+  container.innerHTML = `<div class="empty-state">Loading compliance report...</div>`;
+  try {
+    const report = await api(`/api/reports/${repId}`);
+    container.innerHTML = renderReportHtml(report);
+  } catch (err) {
+    container.innerHTML = `<div class="callout callout-bad">Could not load compliance report: ${escapeHtml(err.message)}</div>`;
+  }
 }
 
 async function refreshManager() {
+  const isAdmin = state.user && state.user.role === "admin";
   const [locations, medicines, doctors, representatives, transactions, requirements, users] =
     await Promise.all([
       api("/api/locations"),
@@ -459,7 +632,7 @@ async function refreshManager() {
       api("/api/representatives"),
       api("/api/transactions"),
       api("/api/requirements"),
-      api("/api/users"),
+      isAdmin ? api("/api/users") : Promise.resolve([]),
     ]);
   Object.assign(state, { locations, medicines, doctors, representatives, transactions, requirements, users });
   renderManagerDirectory();
@@ -497,8 +670,21 @@ function renderRepSummary() {
 
 function renderRepRequirements() {
   const container = document.getElementById("rep-requirements-list");
-  if (!state.repRequirements.length) {
-    container.innerHTML = `<div class="empty-state">No requirements assigned to you yet.</div>`;
+  const filtered = state.repRequirements.filter((r) => {
+    if (state.repReqFilter === "action") {
+      return r.claim_status === "unclaimed" || r.claim_status === "rejected";
+    }
+    if (state.repReqFilter === "pending") return r.claim_status === "pending";
+    if (state.repReqFilter === "approved") return r.claim_status === "approved";
+    return true;
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = `<div class="empty-state">${
+      state.repRequirements.length
+        ? "No requirements in this filter."
+        : "No requirements assigned to you yet."
+    }</div>`;
     return;
   }
 
@@ -509,13 +695,13 @@ function renderRepRequirements() {
         <th>Doctor</th>
         <th>Medicine</th>
         <th class="num">Samples</th>
-        <th>Required Date</th>
+        <th>Required date</th>
         <th>Status</th>
         <th></th>
       </tr>
     </thead>
     <tbody>
-      ${state.repRequirements
+      ${filtered
         .map((req) => {
           const canSubmit = req.claim_status === "unclaimed" || req.claim_status === "rejected";
           const noteHtml =
@@ -560,18 +746,20 @@ function renderRepClaims() {
             <div class="claim-top">
               <span class="code-badge">${escapeHtml(c.code)}</span>
               ${statusPill(c.status)}
-              <span class="claim-heading">Dr. ${escapeHtml(c.doctor_name)} · ${escapeHtml(c.medicine_name)}</span>
+              ${geoPill(c)}
+              <span class="claim-heading">Dr. ${escapeHtml(c.doctor_name)} (${escapeHtml(c.medicine_name)})</span>
             </div>
             <div class="diff-grid">
               <div class="diff-box">
-                <div class="diff-label">Requirement · ${escapeHtml(c.requirement_code)}</div>
-                <div>${c.required_sample_count} samples · ${escapeHtml(c.required_date)}</div>
+                <div class="diff-label">Requirement (${escapeHtml(c.requirement_code)})</div>
+                <div>${c.required_sample_count} samples on ${escapeHtml(c.required_date)}</div>
               </div>
               <div class="diff-box">
-                <div class="diff-label">Your Claim</div>
-                <div>${c.sample_count} samples · ${escapeHtml(c.delivery_date)}</div>
+                <div class="diff-label">Your claim</div>
+                <div>${c.sample_count} samples on ${escapeHtml(c.delivery_date)}</div>
               </div>
             </div>
+            ${renderGeoDetails(c)}
             ${c.notes ? `<p class="muted" style="margin:0 0 6px;font-size:13px"><strong>Your Notes:</strong> ${escapeHtml(c.notes)}</p>` : ""}
             ${c.review_notes ? `<p style="margin:0 0 6px;font-size:13px"><strong>Manager Feedback:</strong> ${escapeHtml(c.review_notes)}</p>` : ""}
             ${c.transaction_code ? `<span class="code-badge">Verified ${escapeHtml(c.transaction_code)}</span>` : ""}
@@ -601,6 +789,10 @@ async function refreshRep() {
 // --- Claim Modal & Dropzone ---
 
 function resetDropzone() {
+  if (previewObjectUrl) {
+    URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = null;
+  }
   document.getElementById("claim-proof-file").value = "";
   document.getElementById("dropzone-placeholder").classList.remove("hidden");
   const preview = document.getElementById("dropzone-preview");
@@ -615,15 +807,58 @@ function updateDropzonePreview(file) {
     resetDropzone();
     return;
   }
+  if (previewObjectUrl) {
+    URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = null;
+  }
   placeholder.classList.add("hidden");
   preview.classList.remove("hidden");
 
   if (file.type.startsWith("image/")) {
-    const objectUrl = URL.createObjectURL(file);
-    preview.innerHTML = `<img src="${objectUrl}" alt="Selected proof" /><div class="proof-filename">${escapeHtml(file.name)} (${Math.round(file.size / 1024)} KB)</div>`;
+    previewObjectUrl = URL.createObjectURL(file);
+    preview.innerHTML = `<img src="${previewObjectUrl}" alt="Selected proof" /><div class="proof-filename">${escapeHtml(file.name)} (${Math.round(file.size / 1024)} KB)</div>`;
   } else {
-    preview.innerHTML = `<div style="font-weight:600">${escapeHtml(file.name)}</div><div class="dropzone-hint">${Math.round(file.size / 1024)} KB · PDF ready to upload</div>`;
+    preview.innerHTML = `<div style="font-weight:600">${escapeHtml(file.name)}</div><div class="dropzone-hint">${Math.round(file.size / 1024)} KB, PDF ready to upload</div>`;
   }
+}
+
+function resetGeoCapture() {
+  geoRequestToken += 1;
+  document.getElementById("claim-latitude").value = "";
+  document.getElementById("claim-longitude").value = "";
+  document.getElementById("claim-accuracy").value = "";
+  const statusEl = document.getElementById("claim-geo-status");
+  statusEl.className = "callout callout-neutral";
+  statusEl.textContent = "Location not captured yet.";
+}
+
+function captureDeviceLocation() {
+  const token = ++geoRequestToken;
+  const statusEl = document.getElementById("claim-geo-status");
+  if (!navigator.geolocation) {
+    statusEl.className = "callout callout-bad";
+    statusEl.textContent = "Geolocation is not supported by this browser.";
+    return;
+  }
+  statusEl.className = "callout callout-neutral";
+  statusEl.textContent = "Acquiring device GPS...";
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      if (token !== geoRequestToken) return;
+      const { latitude, longitude, accuracy } = pos.coords;
+      document.getElementById("claim-latitude").value = String(latitude);
+      document.getElementById("claim-longitude").value = String(longitude);
+      document.getElementById("claim-accuracy").value = accuracy != null ? String(accuracy) : "";
+      statusEl.className = "callout callout-neutral";
+      statusEl.textContent = `GPS captured: ${latitude.toFixed(5)}, ${longitude.toFixed(5)} (±${Math.round(accuracy || 0)}m)`;
+    },
+    (err) => {
+      if (token !== geoRequestToken) return;
+      statusEl.className = "callout callout-bad";
+      statusEl.textContent = `Could not capture GPS: ${err.message}`;
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
 }
 
 function openClaimModal(requirementId) {
@@ -634,48 +869,81 @@ function openClaimModal(requirementId) {
   document.getElementById("claim-delivery-date").value = req.date;
   document.getElementById("claim-notes").value = "";
   resetDropzone();
+  resetGeoCapture();
   document.getElementById("claim-modal-summary").innerHTML =
-    `<strong>${escapeHtml(req.code)}</strong> · Deliver <strong>${req.sample_count}</strong> samples of <strong>${escapeHtml(req.medicine_name)}</strong> to <strong>Dr. ${escapeHtml(req.doctor_name)}</strong> (${escapeHtml(req.location_name)}) by <strong>${escapeHtml(req.date)}</strong>.`;
+    `<strong>${escapeHtml(req.code)}</strong>: Deliver <strong>${req.sample_count}</strong> samples of <strong>${escapeHtml(req.medicine_name)}</strong> to <strong>Dr. ${escapeHtml(req.doctor_name)}</strong> (${escapeHtml(req.location_name)}) by <strong>${escapeHtml(req.date)}</strong>.`;
   document.getElementById("claim-modal").classList.remove("hidden");
+  captureDeviceLocation();
 }
 
 function closeClaimModal() {
   document.getElementById("claim-modal").classList.add("hidden");
   resetDropzone();
+  resetGeoCapture();
 }
 
 // --- Session & Shell ---
 
 function showShell(mode) {
+  document.getElementById("view-loading").classList.add("hidden");
   document.getElementById("view-login").classList.toggle("hidden", mode !== "login");
   document.getElementById("view-app").classList.toggle("hidden", mode === "login");
-  document.getElementById("nav-manager").classList.toggle("hidden", mode !== "manager");
-  document.getElementById("workspace-manager").classList.toggle("hidden", mode !== "manager");
+  const isStaffMode = mode === "manager" || mode === "admin";
+  document.getElementById("nav-manager").classList.toggle("hidden", !isStaffMode);
+  document.getElementById("workspace-manager").classList.toggle("hidden", !isStaffMode);
   document.getElementById("nav-rep").classList.toggle("hidden", mode !== "rep");
   document.getElementById("workspace-rep").classList.toggle("hidden", mode !== "rep");
 
+  const dirNavBtn = document.getElementById("nav-directory-btn");
+  if (dirNavBtn) {
+    dirNavBtn.classList.toggle("hidden", mode !== "admin");
+  }
+  const docsLink = document.querySelector(".sidebar-link");
+  if (docsLink) {
+    docsLink.classList.toggle("hidden", mode === "rep");
+  }
+
+  // Always reset to the default tab for the active workspace so stale tabs never leak across roles
+  if (isStaffMode) {
+    document.querySelectorAll('.nav-item[data-scope="manager"]').forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll('.panel[data-scope="manager"]').forEach((p) => p.classList.remove("active"));
+    document.querySelector('.nav-item[data-scope="manager"][data-tab="reviews"]')?.classList.add("active");
+    document.getElementById("manager-tab-reviews")?.classList.add("active");
+  } else if (mode === "rep") {
+    document.querySelectorAll('.nav-item[data-scope="rep"]').forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll('.panel[data-scope="rep"]').forEach((p) => p.classList.remove("active"));
+    document.querySelector('.nav-item[data-scope="rep"][data-tab="my-requirements"]')?.classList.add("active");
+    document.getElementById("rep-tab-my-requirements")?.classList.add("active");
+  }
+
   if (state.user) {
-    const isManager = state.user.role === "manager";
-    document.getElementById("sidebar-role-label").textContent = isManager ? "Manager Console" : "Rep Portal";
+    const role = state.user.role;
+    const roleTitles = { admin: "Admin Console", manager: "Manager Console", rep: "Rep Portal" };
+    const roleLabels = { admin: "Admin", manager: "Manager", rep: state.user.rep_name };
+    document.getElementById("sidebar-role-label").textContent = roleTitles[role] || "Workspace";
     document.getElementById("user-avatar").textContent = state.user.username.slice(0, 1).toUpperCase();
     document.getElementById("user-name").textContent = `@${state.user.username}`;
-    document.getElementById("user-role").textContent = isManager ? "Manager" : state.user.rep_name;
+    document.getElementById("user-role").textContent = roleLabels[role] || role;
   }
 }
 
 async function initSession() {
   try {
     state.user = await api("/api/auth/me");
-    if (state.user.role === "manager") {
-      showShell("manager");
+    if (state.user.role === "admin" || state.user.role === "manager") {
+      showShell(state.user.role);
       await refreshManager();
     } else {
       showShell("rep");
       await refreshRep();
     }
-  } catch {
-    state.user = null;
-    showShell("login");
+  } catch (err) {
+    if (!err.status || err.status === 401) {
+      state.user = null;
+      showShell("login");
+    } else {
+      showToast(err.message || "Could not load workspace data.", "error");
+    }
   }
 }
 
@@ -702,7 +970,7 @@ document.addEventListener("click", async (event) => {
     const id = Number(trigger.dataset.id);
     const label = trigger.dataset.label || `#${id}`;
     const ok = await confirmAction(
-      "Confirm Deletion",
+      "Confirm deletion",
       `Are you sure you want to delete "${label}"? This action cannot be undone.`
     );
     if (!ok) return;
@@ -721,20 +989,22 @@ document.addEventListener("click", async (event) => {
     const decision = trigger.dataset.decision;
     const noteInput = document.getElementById(`review-note-${claimId}`);
     const review_notes = noteInput ? noteInput.value : "";
-    try {
-      await api(`/api/claims/${claimId}/review`, {
-        method: "POST",
-        body: JSON.stringify({ decision, review_notes }),
-      });
-      showToast(
-        decision === "approved"
-          ? "Claim approved and transaction logged."
-          : "Claim rejected."
-      );
-      await refreshManager();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    await withBusy(trigger, decision === "approved" ? "Approving..." : "Rejecting...", async () => {
+      try {
+        await api(`/api/claims/${claimId}/review`, {
+          method: "POST",
+          body: JSON.stringify({ decision, review_notes }),
+        });
+        showToast(
+          decision === "approved"
+            ? "Claim approved and transaction logged."
+            : "Claim rejected."
+        );
+        await refreshManager();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
   }
 });
 
@@ -765,27 +1035,43 @@ document.getElementById("claims-segmented").addEventListener("click", (event) =>
   loadManagerClaims().catch((err) => showToast(err.message, "error"));
 });
 
-document.getElementById("toggle-password").addEventListener("click", () => {
+document.getElementById("toggle-password").addEventListener("click", (e) => {
   const input = document.getElementById("login-password");
-  input.type = input.type === "password" ? "text" : "password";
+  const showing = input.type === "password";
+  input.type = showing ? "text" : "password";
+  e.currentTarget.setAttribute("aria-label", showing ? "Hide password" : "Show password");
 });
 
 document.getElementById("form-login").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const submitBtn = event.target.querySelector('button[type="submit"]');
   const raw = Object.fromEntries(new FormData(event.target).entries());
-  try {
-    await api("/api/auth/login", { method: "POST", body: JSON.stringify(raw) });
-    event.target.reset();
-    showToast("Signed in.");
-    await initSession();
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+  await withBusy(submitBtn, "Signing in...", async () => {
+    try {
+      await api("/api/auth/login", { method: "POST", body: JSON.stringify(raw) });
+      event.target.reset();
+      showToast("Signed in.");
+      await initSession();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
 });
 
 document.getElementById("logout-btn").addEventListener("click", async () => {
   await api("/api/auth/logout", { method: "POST" }).catch(() => {});
   state.user = null;
+  state.locations = [];
+  state.medicines = [];
+  state.doctors = [];
+  state.representatives = [];
+  state.transactions = [];
+  state.requirements = [];
+  state.users = [];
+  state.claims = [];
+  state.repRequirements = [];
+  state.repClaims = [];
+  state.repReport = null;
   showShell("login");
   showToast("Signed out.");
 });
@@ -797,6 +1083,43 @@ document.getElementById("tra-rep-select").addEventListener("change", () =>
   syncDoctorSelectForRep("tra-rep-select", "tra-doc-select")
 );
 
+document.getElementById("search-claims").addEventListener("input", (e) => {
+  state.claimSearch = e.target.value;
+  renderManagerClaims();
+});
+
+document.getElementById("filter-claims-geo").addEventListener("change", (e) => {
+  state.claimGeoFilter = e.target.value;
+  renderManagerClaims();
+});
+
+document.getElementById("search-directory").addEventListener("input", (e) => {
+  state.dirSearch = e.target.value;
+  renderManagerDirectory();
+});
+
+document.getElementById("rep-req-segmented").addEventListener("click", (event) => {
+  const btn = event.target.closest(".seg-btn");
+  if (!btn) return;
+  document.querySelectorAll("#rep-req-segmented .seg-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  state.repReqFilter = btn.dataset.filter;
+  renderRepRequirements();
+});
+
+function bindCollapsible(toggleId, cardId) {
+  const btn = document.getElementById(toggleId);
+  const card = document.getElementById(cardId);
+  if (!btn || !card) return;
+  btn.addEventListener("click", () => {
+    const isHidden = card.classList.toggle("hidden");
+    btn.setAttribute("aria-expanded", String(!isHidden));
+  });
+}
+
+bindCollapsible("toggle-req-form", "req-form-card");
+bindCollapsible("toggle-tra-form", "tra-form-card");
+
 document.getElementById("search-requirements").addEventListener("input", (e) => {
   state.reqSearch = e.target.value;
   renderDeliveryTable("table-requirements", "req-total-count", state.requirements, "requirements", state.reqSearch);
@@ -807,17 +1130,23 @@ document.getElementById("search-transactions").addEventListener("input", (e) => 
   renderDeliveryTable("table-transactions", "tra-total-count", state.transactions, "transactions", state.traSearch);
 });
 
-document.getElementById("refresh-claims-btn").addEventListener("click", () =>
-  loadManagerClaims().catch((e) => showToast(e.message, "error"))
+document.getElementById("refresh-claims-btn").addEventListener("click", (e) =>
+  withBusy(e.currentTarget, "Refreshing...", () =>
+    loadManagerClaims().catch((err) => showToast(err.message, "error"))
+  )
 );
 document.getElementById("report-rep-select").addEventListener("change", () =>
-  loadManagerReport().catch((e) => showToast(e.message, "error"))
+  loadManagerReport().catch((err) => showToast(err.message, "error"))
 );
-document.getElementById("refresh-report-btn").addEventListener("click", () =>
-  loadManagerReport().catch((e) => showToast(e.message, "error"))
+document.getElementById("refresh-report-btn").addEventListener("click", (e) =>
+  withBusy(e.currentTarget, "Refreshing...", () =>
+    loadManagerReport().catch((err) => showToast(err.message, "error"))
+  )
 );
-document.getElementById("refresh-rep-btn").addEventListener("click", () =>
-  refreshRep().catch((e) => showToast(e.message, "error"))
+document.getElementById("refresh-rep-btn").addEventListener("click", (e) =>
+  withBusy(e.currentTarget, "Refreshing...", () =>
+    refreshRep().catch((err) => showToast(err.message, "error"))
+  )
 );
 
 document.getElementById("user-role-select").addEventListener("change", (e) => {
@@ -827,6 +1156,7 @@ document.getElementById("user-role-select").addEventListener("change", (e) => {
 // Modal & Dropzone wiring
 document.getElementById("close-claim-modal").addEventListener("click", closeClaimModal);
 document.getElementById("cancel-claim-modal").addEventListener("click", closeClaimModal);
+document.getElementById("capture-geo-btn").addEventListener("click", captureDeviceLocation);
 document.getElementById("close-lightbox").addEventListener("click", closeLightbox);
 document.getElementById("lightbox-modal").addEventListener("click", (e) => {
   if (e.target.id === "lightbox-modal") closeLightbox();
@@ -854,36 +1184,59 @@ dropzone.addEventListener("drop", (e) => {
 
 document.getElementById("form-claim").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const submitBtn = event.target.querySelector('button[type="submit"]');
   const formData = new FormData(event.target);
-  try {
-    await api("/api/rep/claims", { method: "POST", body: formData });
-    closeClaimModal();
-    showToast("Proof submitted for manager verification.");
-    await refreshRep();
-  } catch (err) {
-    showToast(err.message, "error");
+  for (const key of ["latitude", "longitude", "location_accuracy_m"]) {
+    if (!formData.get(key)) formData.delete(key);
   }
+  await withBusy(submitBtn, "Uploading...", async () => {
+    try {
+      await api("/api/rep/claims", { method: "POST", body: formData });
+      closeClaimModal();
+      showToast("Proof submitted for manager verification.");
+      await refreshRep();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
 });
 
 function bindManagerForm(formId, endpoint, transform) {
   document.getElementById(formId).addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target;
+    const submitBtn = form.querySelector('button[type="submit"]');
     const raw = Object.fromEntries(new FormData(form).entries());
-    try {
-      await api(endpoint, { method: "POST", body: JSON.stringify(transform(raw)) });
-      form.reset();
-      showToast("Saved.");
-      await refreshManager();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    await withBusy(submitBtn, "Saving...", async () => {
+      try {
+        await api(endpoint, { method: "POST", body: JSON.stringify(transform(raw)) });
+        form.reset();
+        if (formId === "form-user") {
+          const roleEl = document.getElementById("user-role-select");
+          document.getElementById("user-rep-wrap").classList.toggle("hidden", roleEl.value !== "rep");
+        }
+        showToast("Saved.");
+        await refreshManager();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
   });
 }
 
-bindManagerForm("form-location", "/api/locations", (d) => ({ name: d.name }));
+bindManagerForm("form-location", "/api/locations", (d) => ({
+  name: d.name,
+  latitude: d.latitude ? Number(d.latitude) : null,
+  longitude: d.longitude ? Number(d.longitude) : null,
+  radius_km: d.radius_km ? Number(d.radius_km) : 25.0,
+}));
 bindManagerForm("form-medicine", "/api/medicines", (d) => ({ name: d.name }));
-bindManagerForm("form-doctor", "/api/doctors", (d) => ({ name: d.name, location_id: Number(d.location_id) }));
+bindManagerForm("form-doctor", "/api/doctors", (d) => ({
+  name: d.name,
+  location_id: Number(d.location_id),
+  latitude: d.latitude ? Number(d.latitude) : null,
+  longitude: d.longitude ? Number(d.longitude) : null,
+}));
 bindManagerForm("form-representative", "/api/representatives", (d) => ({
   name: d.name,
   location_id: Number(d.location_id),
@@ -894,15 +1247,73 @@ bindManagerForm("form-user", "/api/users", (d) => ({
   username: d.username,
   password: d.password,
   role: d.role,
-  rep_id: d.role === "rep" ? Number(d.rep_id) : null,
+  rep_id: d.role === "rep" && d.rep_id ? Number(d.rep_id) : null,
 }));
-bindManagerForm("form-requirement", "/api/requirements", (d) => ({
-  rep_id: Number(d.rep_id),
-  doctor_id: Number(d.doctor_id),
-  medicine_id: Number(d.medicine_id),
-  sample_count: Number(d.sample_count),
-  date: d.date,
-}));
+document.getElementById("add-req-med-row").addEventListener("click", () => {
+  const container = document.getElementById("req-medicine-rows");
+  const usedIds = new Set(
+    Array.from(container.querySelectorAll(".req-med-item")).map((s) => Number(s.value))
+  );
+  const nextMed = state.medicines.find((m) => !usedIds.has(m.id));
+  container.appendChild(buildReqMedicineRow(nextMed ? nextMed.id : "", 10));
+  updateMedRowRemoveButtons();
+});
+
+document.getElementById("form-requirement").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const warnEl = document.getElementById("req-conflict-warning");
+  warnEl.classList.add("hidden");
+  warnEl.textContent = "";
+
+  const repId = Number(document.getElementById("req-rep-select").value);
+  const doctorId = Number(document.getElementById("req-doc-select").value);
+  const reqDate = document.getElementById("req-date").value;
+  const rows = Array.from(document.querySelectorAll("#req-medicine-rows .med-row"));
+  const items = rows.map((row) => ({
+    medicine_id: Number(row.querySelector(".req-med-item").value),
+    sample_count: Number(row.querySelector(".req-count-item").value),
+  }));
+
+  const seenMeds = new Set();
+  for (const item of items) {
+    if (seenMeds.has(item.medicine_id)) {
+      const msg = "Each medicine can only be added once per doctor visit.";
+      warnEl.textContent = msg;
+      warnEl.classList.remove("hidden");
+      showToast(msg, "error");
+      return;
+    }
+    seenMeds.add(item.medicine_id);
+  }
+
+  await withBusy(submitBtn, "Saving...", async () => {
+    try {
+      const created = await api("/api/requirements/batch", {
+        method: "POST",
+        body: JSON.stringify({
+          rep_id: repId,
+          doctor_id: doctorId,
+          date: reqDate,
+          items,
+        }),
+      });
+      form.reset();
+      const container = document.getElementById("req-medicine-rows");
+      container.innerHTML = "";
+      container.appendChild(buildReqMedicineRow("", 10));
+      updateMedRowRemoveButtons();
+      showToast(`Assigned ${created.length} medicine requirement${created.length === 1 ? "" : "s"}.`);
+      await refreshManager();
+    } catch (err) {
+      warnEl.textContent = err.message;
+      warnEl.classList.remove("hidden");
+      showToast(err.message, "error");
+    }
+  });
+});
+
 bindManagerForm("form-transaction", "/api/transactions", (d) => ({
   rep_id: Number(d.rep_id),
   doctor_id: Number(d.doctor_id),
@@ -910,5 +1321,40 @@ bindManagerForm("form-transaction", "/api/transactions", (d) => ({
   sample_count: Number(d.sample_count),
   date: d.date,
 }));
+
+// --- PWA Installation & Service Worker ---
+
+let deferredInstallPrompt = null;
+const installBtn = document.getElementById("install-app-btn");
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  if (installBtn) installBtn.classList.remove("hidden");
+});
+
+if (installBtn) {
+  installBtn.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    installBtn.classList.add("hidden");
+    if (outcome === "accepted") {
+      showToast("RepChecker installed on your device.");
+    }
+  });
+}
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  if (installBtn) installBtn.classList.add("hidden");
+});
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
 
 initSession();

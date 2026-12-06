@@ -3,12 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0d6e6e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="RepChecker" />
   <title>RepresentativeChecker — Field Delivery Audit</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <!-- Toast Container -->
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <!-- Boot Loading State (prevents login flash before session resolves) -->
+  <div id="view-loading" class="boot-shell" aria-live="polite">
+    <div class="boot-indicator">
+      <span class="spinner" aria-hidden="true"></span>
+      <span>Loading workspace...</span>
+    </div>
+  </div>
 
   <!-- Login View -->
   <main id="view-login" class="auth-shell hidden">
@@ -69,12 +84,12 @@
         <nav id="nav-manager" class="sidebar-nav hidden" aria-label="Manager Navigation">
           <button class="nav-item active" data-scope="manager" data-tab="reviews">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
-            <span>Verification Queue</span>
+            <span>Verification queue</span>
             <span id="pending-count-pill" class="nav-badge hidden">0</span>
           </button>
           <button class="nav-item" data-scope="manager" data-tab="reports">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            <span>Compliance Audit</span>
+            <span>Compliance audit</span>
           </button>
           <button class="nav-item" data-scope="manager" data-tab="requirements">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -82,11 +97,11 @@
           </button>
           <button class="nav-item" data-scope="manager" data-tab="transactions">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-            <span>Transactions</span>
+            <span>Verified transactions</span>
           </button>
-          <button class="nav-item" data-scope="manager" data-tab="directory">
+          <button id="nav-directory-btn" class="nav-item" data-scope="manager" data-tab="directory">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>Directory &amp; Access</span>
+            <span>Directory &amp; access</span>
           </button>
         </nav>
 
@@ -94,20 +109,24 @@
         <nav id="nav-rep" class="sidebar-nav hidden" aria-label="Representative Navigation">
           <button class="nav-item active" data-scope="rep" data-tab="my-requirements">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>My Requirements</span>
+            <span>My requirements</span>
           </button>
           <button class="nav-item" data-scope="rep" data-tab="my-claims">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>My Submissions</span>
+            <span>My submissions</span>
           </button>
           <button class="nav-item" data-scope="rep" data-tab="my-report">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            <span>My Compliance</span>
+            <span>My compliance</span>
           </button>
         </nav>
       </div>
 
       <div class="sidebar-footer">
+        <button type="button" id="install-app-btn" class="btn btn-secondary btn-sm hidden">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Install app</span>
+        </button>
         <a class="sidebar-link" href="/docs" target="_blank" rel="noopener">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           <span>OpenAPI Docs</span>
@@ -132,11 +151,11 @@
         <div id="manager-tab-reviews" class="panel active" data-scope="manager">
           <header class="page-header">
             <div>
-              <h1>Verification Queue</h1>
-              <p class="page-sub">Review delivery proof submitted by representatives. Approving automatically logs a verified transaction.</p>
+              <h1>Verification queue</h1>
+              <p class="page-sub">Inspect delivery proof and device GPS before approving a claim into the verified transaction log.</p>
             </div>
             <div class="header-actions">
-              <div class="segmented" id="claims-segmented" role="group" aria-label="Filter claims">
+              <div class="segmented" id="claims-segmented" role="group" aria-label="Filter claims by status">
                 <button type="button" class="seg-btn active" data-status="pending">Pending</button>
                 <button type="button" class="seg-btn" data-status="approved">Approved</button>
                 <button type="button" class="seg-btn" data-status="rejected">Rejected</button>
@@ -145,6 +164,16 @@
               <button id="refresh-claims-btn" class="btn btn-secondary">Refresh</button>
             </div>
           </header>
+          <div class="filter-bar">
+            <input type="search" id="search-claims" class="search-input" placeholder="Search by rep, doctor, city, medicine, or code..." />
+            <select id="filter-claims-geo" class="select-compact" aria-label="Filter by GPS status">
+              <option value="">All GPS statuses</option>
+              <option value="out_of_range">GPS out of range</option>
+              <option value="verified">GPS verified</option>
+              <option value="unverified">No GPS attached</option>
+            </select>
+            <span class="filter-summary muted" id="claims-visible-count"></span>
+          </div>
           <div id="manager-claims-list"></div>
         </div>
 
@@ -152,7 +181,7 @@
         <div id="manager-tab-reports" class="panel" data-scope="manager">
           <header class="page-header">
             <div>
-              <h1>Compliance Audit</h1>
+              <h1>Compliance audit</h1>
               <p class="page-sub">Compare assigned requirements against verified deliveries per representative.</p>
             </div>
             <div class="header-actions">
@@ -168,35 +197,47 @@
           <header class="page-header">
             <div>
               <h1>Requirements</h1>
-              <p class="page-sub">Assign doctor visits and required medicine sample counts. Doctors are filtered to the representative's territory.</p>
+              <p class="page-sub">Assign doctor visits and sample targets. Doctors automatically filter to the representative's territory.</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" id="toggle-req-form" class="btn btn-primary" aria-expanded="false">Assign requirement</button>
             </div>
           </header>
 
-          <div class="surface-card">
-            <h2 class="card-title">Assign New Requirement</h2>
-            <form id="form-requirement" class="grid-form">
-              <div class="field">
-                <label for="req-rep-select">Representative</label>
-                <select name="rep_id" id="req-rep-select" required></select>
+          <div id="req-form-card" class="surface-card hidden">
+            <h2 class="card-title">Assign new requirement</h2>
+            <div id="req-conflict-warning" class="callout callout-bad hidden" role="alert" style="margin-bottom:12px"></div>
+            <form id="form-requirement" class="form-stack">
+              <div class="grid-form">
+                <div class="field">
+                  <label for="req-rep-select">Representative</label>
+                  <select name="rep_id" id="req-rep-select" required></select>
+                </div>
+                <div class="field">
+                  <label for="req-doc-select">Doctor (same territory)</label>
+                  <select name="doctor_id" id="req-doc-select" required></select>
+                </div>
+                <div class="field">
+                  <label for="req-date">Required date</label>
+                  <input id="req-date" type="date" name="date" required />
+                </div>
               </div>
+
               <div class="field">
-                <label for="req-doc-select">Doctor (same territory)</label>
-                <select name="doctor_id" id="req-doc-select" required></select>
+                <div class="inline-form" style="justify-content:space-between">
+                  <label>Medicines to show during this visit</label>
+                  <button type="button" id="add-req-med-row" class="btn btn-secondary btn-sm">+ Add medicine</button>
+                </div>
+                <div class="med-rows-header" aria-hidden="true">
+                  <span>Medicine</span>
+                  <span>Samples</span>
+                  <span></span>
+                </div>
+                <div id="req-medicine-rows" class="med-rows"></div>
               </div>
-              <div class="field">
-                <label for="req-med-select">Medicine</label>
-                <select name="medicine_id" id="req-med-select" required></select>
-              </div>
-              <div class="field">
-                <label for="req-count">Samples</label>
-                <input id="req-count" type="number" name="sample_count" min="0" value="1" required />
-              </div>
-              <div class="field">
-                <label for="req-date">Required Date</label>
-                <input id="req-date" type="date" name="date" required />
-              </div>
-              <div class="field field-action">
-                <button type="submit" class="btn btn-primary">Assign</button>
+
+              <div class="inline-form" style="justify-content:flex-end">
+                <button type="submit" class="btn btn-primary">Save requirement</button>
               </div>
             </form>
           </div>
@@ -230,13 +271,16 @@
         <div id="manager-tab-transactions" class="panel" data-scope="manager">
           <header class="page-header">
             <div>
-              <h1>Verified Transactions</h1>
-              <p class="page-sub">Approved proof submissions appear here automatically, or you can record a delivery manually.</p>
+              <h1>Verified transactions</h1>
+              <p class="page-sub">Approved claims log here automatically. You can also record an offline delivery manually.</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" id="toggle-tra-form" class="btn btn-primary" aria-expanded="false">Record delivery</button>
             </div>
           </header>
 
-          <div class="surface-card">
-            <h2 class="card-title">Record Delivery Manually</h2>
+          <div id="tra-form-card" class="surface-card hidden">
+            <h2 class="card-title">Record delivery manually</h2>
             <form id="form-transaction" class="grid-form">
               <div class="field">
                 <label for="tra-rep-select">Representative</label>
@@ -252,21 +296,21 @@
               </div>
               <div class="field">
                 <label for="tra-count">Samples</label>
-                <input id="tra-count" type="number" name="sample_count" min="0" value="1" required />
+                <input id="tra-count" type="number" name="sample_count" min="0" value="10" required />
               </div>
               <div class="field">
-                <label for="tra-date">Delivery Date</label>
+                <label for="tra-date">Delivery date</label>
                 <input id="tra-date" type="date" name="date" required />
               </div>
               <div class="field field-action">
-                <button type="submit" class="btn btn-primary">Record</button>
+                <button type="submit" class="btn btn-primary">Save delivery</button>
               </div>
             </form>
           </div>
 
           <div class="surface-card">
             <div class="table-toolbar">
-              <h2 class="card-title">Delivery Log <span class="count-muted" id="tra-total-count">0</span></h2>
+              <h2 class="card-title">Verified transactions <span class="count-muted" id="tra-total-count">0</span></h2>
               <input type="search" id="search-transactions" class="search-input" placeholder="Filter by rep, doctor, medicine..." />
             </div>
             <div class="table-wrap">
@@ -293,17 +337,27 @@
         <div id="manager-tab-directory" class="panel" data-scope="manager">
           <header class="page-header">
             <div>
-              <h1>Directory &amp; Access</h1>
-              <p class="page-sub">Manage territories, catalog, doctors, field representatives, and user login accounts.</p>
+              <h1>Directory &amp; access</h1>
+              <p class="page-sub">Manage territories, medicines, doctors, representatives, and login accounts.</p>
+            </div>
+            <div class="header-actions">
+              <input type="search" id="search-directory" class="search-input" placeholder="Filter directory..." />
             </div>
           </header>
 
           <div class="directory-grid">
             <div class="surface-card">
               <h2 class="card-title">Territories <span class="count-muted" id="loc-count">0</span></h2>
-              <form id="form-location" class="inline-form">
-                <input type="text" name="name" placeholder="Add territory (e.g. Chennai)" required />
-                <button type="submit" class="btn btn-primary">Add</button>
+              <form id="form-location" class="form-stack compact-stack">
+                <input type="text" name="name" placeholder="Add city / territory (e.g. Chennai)" required />
+                <div class="two-col">
+                  <input type="number" step="any" name="latitude" placeholder="Latitude (optional)" />
+                  <input type="number" step="any" name="longitude" placeholder="Longitude (optional)" />
+                </div>
+                <div class="inline-form">
+                  <input type="number" step="any" min="0.5" name="radius_km" placeholder="Radius km (default 25)" />
+                  <button type="submit" class="btn btn-primary">Add</button>
+                </div>
               </form>
               <ul id="list-locations" class="entity-list"></ul>
             </div>
@@ -321,6 +375,10 @@
               <h2 class="card-title">Doctors <span class="count-muted" id="doc-count">0</span></h2>
               <form id="form-doctor" class="form-stack compact-stack">
                 <input type="text" name="name" placeholder="Doctor name" required />
+                <div class="two-col">
+                  <input type="number" step="any" name="latitude" placeholder="Clinic Lat (optional)" />
+                  <input type="number" step="any" name="longitude" placeholder="Clinic Lon (optional)" />
+                </div>
                 <div class="inline-form">
                   <select name="location_id" id="doc-loc-select" required></select>
                   <button type="submit" class="btn btn-primary">Add</button>
@@ -360,6 +418,7 @@
                 <select name="role" id="user-role-select">
                   <option value="rep">Representative</option>
                   <option value="manager">Manager</option>
+                  <option value="admin">Admin</option>
                 </select>
               </div>
               <div class="field" id="user-rep-wrap">
@@ -381,10 +440,18 @@
         <div id="rep-tab-my-requirements" class="panel active" data-scope="rep">
           <header class="page-header">
             <div>
-              <h1>My Requirements</h1>
-              <p class="page-sub">Submit a receipt photo or clinic delivery proof once you complete a visit.</p>
+              <h1>My requirements</h1>
+              <p class="page-sub">Upload a signed receipt or clinic delivery photo with your device GPS once you finish a visit.</p>
             </div>
-            <button id="refresh-rep-btn" class="btn btn-secondary">Refresh</button>
+            <div class="header-actions">
+              <div class="segmented" id="rep-req-segmented" role="group" aria-label="Filter requirements">
+                <button type="button" class="seg-btn active" data-filter="all">All</button>
+                <button type="button" class="seg-btn" data-filter="action">Action needed</button>
+                <button type="button" class="seg-btn" data-filter="pending">Pending</button>
+                <button type="button" class="seg-btn" data-filter="approved">Approved</button>
+              </div>
+              <button id="refresh-rep-btn" class="btn btn-secondary">Refresh</button>
+            </div>
           </header>
           <div id="rep-quick-summary"></div>
           <div class="surface-card">
@@ -396,7 +463,7 @@
         <div id="rep-tab-my-claims" class="panel" data-scope="rep">
           <header class="page-header">
             <div>
-              <h1>My Submissions</h1>
+              <h1>My submissions</h1>
               <p class="page-sub">Track verification status and manager feedback on your uploaded delivery proofs.</p>
             </div>
           </header>
@@ -407,7 +474,7 @@
         <div id="rep-tab-my-report" class="panel" data-scope="rep">
           <header class="page-header">
             <div>
-              <h1>My Compliance</h1>
+              <h1>My compliance</h1>
               <p class="page-sub">Live audit of your verified deliveries against assigned requirements.</p>
             </div>
           </header>
@@ -441,8 +508,8 @@
         </div>
 
         <div class="field">
-          <label>Delivery Proof (JPG, PNG, WEBP, or PDF — max 5 MB)</label>
-          <div id="proof-dropzone" class="dropzone" tabindex="0">
+          <label for="claim-proof-file">Delivery proof (JPG, PNG, WEBP, or PDF — max 5 MB)</label>
+          <div id="proof-dropzone" class="dropzone">
             <input type="file" name="proof" id="claim-proof-file" accept="image/jpeg,image/png,image/webp,application/pdf" required />
             <div id="dropzone-placeholder" class="dropzone-inner">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -450,6 +517,19 @@
               <span class="dropzone-hint">Signed clinic receipt or delivery photo</span>
             </div>
             <div id="dropzone-preview" class="dropzone-preview hidden"></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Device Location Verification (GPS)</label>
+          <input type="hidden" name="latitude" id="claim-latitude" />
+          <input type="hidden" name="longitude" id="claim-longitude" />
+          <input type="hidden" name="location_accuracy_m" id="claim-accuracy" />
+          <div class="inline-form" style="align-items:center">
+            <div id="claim-geo-status" class="callout callout-neutral" style="flex:1;margin:0;font-size:13px">
+              Location not captured yet.
+            </div>
+            <button type="button" id="capture-geo-btn" class="btn btn-secondary btn-sm">Capture GPS</button>
           </div>
         </div>
 
@@ -488,7 +568,7 @@
   <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-dialog modal-sm">
       <div class="modal-header">
-        <h2 id="confirm-title">Confirm Delete</h2>
+        <h2 id="confirm-title">Confirm deletion</h2>
       </div>
       <p id="confirm-message" class="muted"></p>
       <div class="modal-footer">

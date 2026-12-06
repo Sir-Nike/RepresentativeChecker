@@ -230,3 +230,396 @@ def test_security_hardening(tmp_path):
         assert res.status_code == 401
     blocked = client.post("/api/auth/login", json={"username": "rep1", "password": "wrong"})
     assert blocked.status_code == 429
+
+
+def test_device_geolocation_verification(tmp_path):
+    app = create_app(db_path=tmp_path / "geo_test.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    home = client.get("/")
+    assert "geolocation=(self)" in home.headers["permissions-policy"]
+
+    mgr_headers = _login(client, "admin", "admin123")
+
+    # City location with center coordinates (Bengaluru)
+    loc = client.post(
+        "/api/locations",
+        json={"name": "Bengaluru", "latitude": 12.9716, "longitude": 77.5946, "radius_km": 20.0},
+        headers=mgr_headers,
+    ).json()
+    assert loc["latitude"] == 12.9716
+    assert loc["radius_km"] == 20.0
+
+    med = client.post("/api/medicines", json={"name": "Paracetamol"}, headers=mgr_headers).json()
+
+    # Doctor with exact clinic coordinates, and a second doctor without clinic coordinates
+    doc_clinic = client.post(
+        "/api/doctors",
+        json={
+            "name": "Mehta",
+            "location_id": loc["id"],
+            "latitude": 12.9750,
+            "longitude": 77.6000,
+        },
+        headers=mgr_headers,
+    ).json()
+    doc_city_only = client.post(
+        "/api/doctors",
+        json={"name": "Rao", "location_id": loc["id"]},
+        headers=mgr_headers,
+    ).json()
+
+    rep = client.post(
+        "/api/representatives",
+        json={
+            "name": "Kiran",
+            "location_id": loc["id"],
+            "username": "kiran",
+            "password": "pw123",
+        },
+        headers=mgr_headers,
+    ).json()
+
+    req_onsite = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc_clinic["id"],
+            "medicine_id": med["id"],
+            "sample_count": 5,
+            "date": "2026-12-06",
+        },
+        headers=mgr_headers,
+    ).json()
+    req_far = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc_clinic["id"],
+            "medicine_id": med["id"],
+            "sample_count": 5,
+            "date": "2026-12-07",
+        },
+        headers=mgr_headers,
+    ).json()
+    req_city = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc_city_only["id"],
+            "medicine_id": med["id"],
+            "sample_count": 5,
+            "date": "2026-12-08",
+        },
+        headers=mgr_headers,
+    ).json()
+
+    rep_headers = _login(client, "kiran", "pw123")
+    png_bytes = b"\x89PNG\r\n\x1a\nfake"
+
+    # 1. On-site GPS near Dr. Mehta's clinic (~0.15 km away) -> verified
+    c_onsite = client.post(
+        "/api/rep/claims",
+        data={
+            "requirement_id": str(req_onsite["id"]),
+            "sample_count": "5",
+            "delivery_date": "2026-12-06",
+            "latitude": "12.9760",
+            "longitude": "77.6010",
+            "location_accuracy_m": "18.5",
+        },
+        files={"proof": ("onsite.png", png_bytes, "image/png")},
+        headers=rep_headers,
+    )
+    assert c_onsite.status_code == 201
+    body_on = c_onsite.json()
+    assert body_on["location_verified"] is True
+    assert body_on["location_status"] == "verified"
+    assert body_on["distance_km"] < 1.0
+
+    # 2. Out-of-range GPS (Mumbai coordinates while clinic is in Bengaluru) -> out_of_range
+    c_far = client.post(
+        "/api/rep/claims",
+        data={
+            "requirement_id": str(req_far["id"]),
+            "sample_count": "5",
+            "delivery_date": "2026-12-07",
+            "latitude": "19.0760",
+            "longitude": "72.8777",
+            "location_accuracy_m": "25.0",
+        },
+        files={"proof": ("far.png", png_bytes, "image/png")},
+        headers=rep_headers,
+    )
+    assert c_far.status_code == 201
+    body_far = c_far.json()
+    assert body_far["location_verified"] is False
+    assert body_far["location_status"] == "out_of_range"
+    assert body_far["distance_km"] > 800.0
+
+    # 3. Fallback to city territory radius when doctor has no clinic coords (~5 km away < 20 km)
+    c_city = client.post(
+        "/api/rep/claims",
+        data={
+            "requirement_id": str(req_city["id"]),
+            "sample_count": "5",
+            "delivery_date": "2026-12-08",
+            "latitude": "13.0100",
+            "longitude": "77.6100",
+        },
+        files={"proof": ("city.png", png_bytes, "image/png")},
+        headers=rep_headers,
+    )
+    assert c_city.status_code == 201
+    assert c_city.json()["location_verified"] is True
+    assert c_city.json()["location_status"] == "verified"
+
+    # 4. Partial coordinates (only latitude) -> 400 validation error
+    req_bad = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc_clinic["id"],
+            "medicine_id": med["id"],
+            "sample_count": 2,
+            "date": "2026-12-09",
+        },
+        headers=mgr_headers,
+    ).json()
+    bad_geo = client.post(
+        "/api/rep/claims",
+        data={
+            "requirement_id": str(req_bad["id"]),
+            "sample_count": "2",
+            "delivery_date": "2026-12-09",
+            "latitude": "12.97",
+        },
+        files={"proof": ("bad.png", png_bytes, "image/png")},
+        headers=rep_headers,
+    )
+    assert bad_geo.status_code == 400
+
+    # 5. Spoofed huge accuracy cannot bypass geofencing
+    spoof_acc = client.post(
+        "/api/rep/claims",
+        data={
+            "requirement_id": str(req_bad["id"]),
+            "sample_count": "2",
+            "delivery_date": "2026-12-09",
+            "latitude": "19.0760",
+            "longitude": "72.8777",
+            "location_accuracy_m": "20000000",
+        },
+        files={"proof": ("spoof.png", png_bytes, "image/png")},
+        headers=rep_headers,
+    )
+    assert spoof_acc.status_code == 201
+    assert spoof_acc.json()["location_verified"] is False
+    assert spoof_acc.json()["location_status"] == "out_of_range"
+
+    # 6. Deleting requirement removes orphaned proof files from disk
+    upload_dir = tmp_path / "uploads"
+    before_files = len(list(upload_dir.iterdir()))
+    del_res = client.delete(f"/api/requirements/{req_bad['id']}", headers=mgr_headers)
+    assert del_res.status_code == 204
+    assert len(list(upload_dir.iterdir())) == before_files - 1
+
+    # 7. Bulk /api/reports works cleanly
+    all_reports = client.get("/api/reports", headers=mgr_headers)
+    assert all_reports.status_code == 200
+    assert len(all_reports.json()) == 1
+
+
+def test_pwa_manifest_and_service_worker(tmp_path):
+    app = create_app(db_path=tmp_path / "pwa_test.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    manifest = client.get("/manifest.webmanifest")
+    assert manifest.status_code == 200
+    assert manifest.json()["display"] == "standalone"
+
+    sw = client.get("/sw.js")
+    assert sw.status_code == 200
+    assert "Service-Worker-Allowed" in sw.headers
+
+    for icon in ("/static/icon.svg", "/static/icon-192.png", "/static/icon-512.png"):
+        assert client.get(icon).status_code == 200
+
+
+def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
+    app = create_app(db_path=tmp_path / "rbac_test.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    # Default admin account has role='admin'
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    assert admin_login.status_code == 200
+    assert admin_login.json()["user"]["role"] == "admin"
+    admin_hdr = {"Authorization": f"Bearer {admin_login.json()['token']}"}
+
+    # Admin sets up directory and two managers
+    loc = client.post("/api/locations", json={"name": "Pune"}, headers=admin_hdr).json()
+    med1 = client.post("/api/medicines", json={"name": "Amoxicillin"}, headers=admin_hdr).json()
+    med2 = client.post("/api/medicines", json={"name": "Atorvastatin"}, headers=admin_hdr).json()
+    med3 = client.post("/api/medicines", json={"name": "Metformin"}, headers=admin_hdr).json()
+    doc = client.post(
+        "/api/doctors",
+        json={"name": "Desai", "location_id": loc["id"]},
+        headers=admin_hdr,
+    ).json()
+    rep = client.post(
+        "/api/representatives",
+        json={
+            "name": "Rohan",
+            "location_id": loc["id"],
+            "username": "rohan",
+            "password": "pw123",
+        },
+        headers=admin_hdr,
+    ).json()
+
+    m1_res = client.post(
+        "/api/users",
+        json={"username": "manager1", "password": "pw123", "role": "manager"},
+        headers=admin_hdr,
+    )
+    assert m1_res.status_code == 201
+    m2_res = client.post(
+        "/api/users",
+        json={"username": "manager2", "password": "pw123", "role": "manager"},
+        headers=admin_hdr,
+    )
+    assert m2_res.status_code == 201
+
+    mgr1_hdr = _login(client, "manager1", "pw123")
+    mgr2_hdr = _login(client, "manager2", "pw123")
+    rep_hdr = _login(client, "rohan", "pw123")
+
+    # Manager CANNOT add or delete doctors, locations, medicines, representatives, or users
+    assert client.post("/api/locations", json={"name": "Goa"}, headers=mgr1_hdr).status_code == 403
+    assert client.delete(f"/api/locations/{loc['id']}", headers=mgr1_hdr).status_code == 403
+    assert (
+        client.post("/api/medicines", json={"name": "Aspirin"}, headers=mgr1_hdr).status_code == 403
+    )
+    assert client.delete(f"/api/medicines/{med1['id']}", headers=mgr1_hdr).status_code == 403
+    assert (
+        client.post(
+            "/api/doctors",
+            json={"name": "NewDoc", "location_id": loc["id"]},
+            headers=mgr1_hdr,
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/doctors/{doc['id']}", headers=mgr1_hdr).status_code == 403
+    assert (
+        client.post(
+            "/api/representatives",
+            json={"name": "NewRep", "location_id": loc["id"]},
+            headers=mgr1_hdr,
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/representatives/{rep['id']}", headers=mgr1_hdr).status_code == 403
+    assert client.get("/api/users", headers=mgr1_hdr).status_code == 403
+    assert (
+        client.post(
+            "/api/users",
+            json={"username": "x", "password": "pw123", "role": "manager"},
+            headers=mgr1_hdr,
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/users/{m2_res.json()['id']}", headers=mgr1_hdr).status_code == 403
+
+    # Manager CAN read directory for dropdowns
+    assert client.get("/api/locations", headers=mgr1_hdr).status_code == 200
+    assert client.get("/api/doctors", headers=mgr1_hdr).status_code == 200
+    assert client.get("/api/representatives", headers=mgr1_hdr).status_code == 200
+
+    # Manager 1 assigns MULTIPLE medicines to the same rep & doctor on the same date
+    batch_res = client.post(
+        "/api/requirements/batch",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "date": "2026-12-10",
+            "items": [
+                {"medicine_id": med1["id"], "sample_count": 10},
+                {"medicine_id": med2["id"], "sample_count": 5},
+            ],
+        },
+        headers=mgr1_hdr,
+    )
+    assert batch_res.status_code == 201
+    created = batch_res.json()
+    assert len(created) == 2
+
+    # Manager 2 CAN add a non-conflicting medicine to the same rep & doctor on the same date
+    ok_res = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "medicine_id": med3["id"],
+            "sample_count": 8,
+            "date": "2026-12-10",
+        },
+        headers=mgr2_hdr,
+    )
+    assert ok_res.status_code == 201
+
+    # Manager 2 CANNOT add a conflicting requirement -> 409 with clear warning mentioning rep & manager1
+    conflict_res = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "medicine_id": med1["id"],
+            "sample_count": 12,
+            "date": "2026-12-10",
+        },
+        headers=mgr2_hdr,
+    )
+    assert conflict_res.status_code == 409
+    detail = conflict_res.json()["detail"]
+    assert "already been given this requirement" in detail
+    assert "Rohan" in detail
+    assert "@manager1" in detail
+
+    # Atomic batch rollback: if one medicine conflicts, none of the batch is inserted
+    med4 = client.post("/api/medicines", json={"name": "Ibuprofen"}, headers=admin_hdr).json()
+    before_count = len(client.get("/api/requirements", headers=mgr2_hdr).json())
+    bad_batch = client.post(
+        "/api/requirements/batch",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "date": "2026-12-10",
+            "items": [
+                {"medicine_id": med4["id"], "sample_count": 4},
+                {"medicine_id": med1["id"], "sample_count": 4},
+            ],
+        },
+        headers=mgr2_hdr,
+    )
+    assert bad_batch.status_code == 409
+    assert len(client.get("/api/requirements", headers=mgr2_hdr).json()) == before_count
+
+    # Manager 2 CAN inspect rep's submitted claim & approve it
+    claim_res = client.post(
+        "/api/rep/claims",
+        data={
+            "requirement_id": str(created[0]["id"]),
+            "sample_count": "10",
+            "delivery_date": "2026-12-10",
+        },
+        files={"proof": ("proof.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+        headers=rep_hdr,
+    )
+    assert claim_res.status_code == 201
+    approve_res = client.post(
+        f"/api/claims/{claim_res.json()['id']}/review",
+        json={"decision": "approved", "review_notes": "Checked by manager2"},
+        headers=mgr2_hdr,
+    )
+    assert approve_res.status_code == 200
+    assert approve_res.json()["status"] == "approved"

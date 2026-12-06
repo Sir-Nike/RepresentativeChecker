@@ -66,3 +66,79 @@ def test_validation_errors(tmp_path):
 
     with pytest.raises(NotFoundError):
         db.delete_location(9999)
+
+
+def test_postgres_adapter_and_config(monkeypatch, tmp_path):
+    from rep_checker.config import Settings
+    from rep_checker.db import PG_SCHEMA_STATEMENTS, _adapt_sql_for_postgres, _CompatConnection
+
+    # Placeholder & percent escaping
+    assert _adapt_sql_for_postgres("SELECT * FROM t WHERE a = ? AND b LIKE '100%'") == (
+        "SELECT * FROM t WHERE a = %s AND b LIKE '100%%'"
+    )
+
+    # _CompatConnection FOR UPDATE and RETURNING id behavior on Postgres mode
+    executed: list[tuple[str, tuple]] = []
+
+    class FakeCursor:
+        def fetchone(self):
+            return {"id": 42}
+
+    class FakeRawPG:
+        def execute(self, sql, params=()):
+            executed.append((sql, params))
+            return FakeCursor()
+
+    pg_con = _CompatConnection(FakeRawPG(), is_postgres=True)
+    assert pg_con.for_update("req") == " FOR UPDATE OF req"
+    assert pg_con.for_update() == " FOR UPDATE"
+    new_id = pg_con.insert_returning_id("INSERT INTO locations (name) VALUES (?)", ("Mumbai",))
+    assert new_id == 42
+    assert executed[-1] == ("INSERT INTO locations (name) VALUES (%s) RETURNING id", ("Mumbai",))
+
+    # PG schema statements include all required tables in valid FK order and partial unique index
+    joined_pg = "\n".join(PG_SCHEMA_STATEMENTS)
+    for table in (
+        "locations",
+        "doctors",
+        "representatives",
+        "medicines",
+        "users",
+        "requirements",
+        "claims",
+        "login_attempts",
+    ):
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in joined_pg
+    assert joined_pg.index("CREATE TABLE IF NOT EXISTS users") < joined_pg.index(
+        "CREATE TABLE IF NOT EXISTS requirements"
+    )
+    assert "idx_claims_active_req" in joined_pg
+
+    # Upgrading a legacy 'admin' user with role='manager' promotes them to 'admin'
+    upgrade_db = Database(tmp_path / "upgrade.db")
+    upgrade_db.create_user("admin", "admin123", "manager")
+    upgrade_db.ensure_default_admin("admin", "admin123")
+    promoted = upgrade_db.authenticate_user("admin", "admin123")
+    assert promoted["role"] == "admin"
+
+    # Settings.from_env recognizes PostgreSQL URL and pool/worker settings
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db:5432/repchecker")
+    monkeypatch.setenv("WORKERS", "4")
+    monkeypatch.setenv("DB_POOL_MIN", "3")
+    monkeypatch.setenv("DB_POOL_MAX", "15")
+    settings = Settings.from_env()
+    assert settings.is_postgres is True
+    assert settings.workers == 4
+    assert settings.db_pool_min == 3
+    assert settings.db_pool_max == 15
+
+    # DB-backed login rate limiter persists across Database instances
+    db_file = tmp_path / "ratelimit.db"
+    db1 = Database(db_file)
+    for _ in range(3):
+        db1.record_login_failure("1.2.3.4:alice")
+    db2 = Database(db_file)
+    assert db2.check_login_rate_limit("1.2.3.4:alice", max_attempts=3) is True
+    assert db2.check_login_rate_limit("1.2.3.4:bob", max_attempts=3) is False
+    db2.clear_login_failures("1.2.3.4:alice")
+    assert db2.check_login_rate_limit("1.2.3.4:alice", max_attempts=3) is False

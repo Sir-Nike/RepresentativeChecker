@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import time
+import asyncio
 import uuid
-from collections import defaultdict, deque
+from collections import defaultdict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -50,6 +52,7 @@ from rep_checker.schemas import (
     RepRequirementOut,
     RepresentativeCreate,
     RepresentativeOut,
+    RequirementBatchCreate,
     UserCreate,
     UserOut,
 )
@@ -76,23 +79,33 @@ def create_app(
     upload_dir: str | Path | None = None,
 ) -> FastAPI:
     settings = Settings.from_env()
-    resolved_db_path = Path(db_path) if db_path is not None else settings.database_path
+    resolved_db_url: str | Path = db_path if db_path is not None else settings.database_url
     resolved_upload_dir = Path(upload_dir) if upload_dir is not None else settings.upload_dir
     resolved_upload_dir.mkdir(parents=True, exist_ok=True)
 
-    db = Database(resolved_db_path)
-    db.ensure_default_manager(settings.admin_username, settings.admin_password)
+    db = Database(
+        resolved_db_url,
+        pool_min=settings.db_pool_min,
+        pool_max=settings.db_pool_max,
+    )
+    db.ensure_default_admin(settings.admin_username, settings.admin_password)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            db.close()
 
     app = FastAPI(
         title="RepresentativeChecker",
         description="Track, verify, and audit medical representative sample deliveries.",
         version="1.1.0",
+        lifespan=lifespan,
     )
     app.state.db = db
     app.state.upload_dir = resolved_upload_dir
 
-    # Sliding-window rate limiter for failed logins (10 attempts per 5 minutes per IP+user)
-    login_failures: dict[str, deque[float]] = defaultdict(deque)
     rate_limit_window = 300.0
     rate_limit_max = 10
 
@@ -102,7 +115,7 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(self)"
         if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
@@ -149,9 +162,14 @@ def create_app(
             raise HTTPException(status_code=401, detail="Session expired or invalid.")
         return user
 
+    def require_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+        if user["role"] != "admin":
+            raise HTTPException(status_code=403, detail="Admin privileges required.")
+        return user
+
     def require_manager(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-        if user["role"] != "manager":
-            raise HTTPException(status_code=403, detail="Manager privileges required.")
+        if user["role"] not in ("admin", "manager"):
+            raise HTTPException(status_code=403, detail="Manager or admin privileges required.")
         return user
 
     def require_rep(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
@@ -175,11 +193,12 @@ def create_app(
     ) -> dict[str, Any]:
         client_ip = request.client.host if request.client else "unknown"
         bucket_key = f"{client_ip}:{payload.username.strip().lower()}"
-        now = time.monotonic()
-        attempts = login_failures[bucket_key]
-        while attempts and now - attempts[0] > rate_limit_window:
-            attempts.popleft()
-        if len(attempts) >= rate_limit_max:
+
+        if db.check_login_rate_limit(
+            bucket_key,
+            window_seconds=rate_limit_window,
+            max_attempts=rate_limit_max,
+        ):
             raise HTTPException(
                 status_code=429,
                 detail="Too many failed login attempts. Please try again later.",
@@ -188,10 +207,10 @@ def create_app(
         try:
             user = db.authenticate_user(payload.username, payload.password)
         except AuthError:
-            attempts.append(now)
+            db.record_login_failure(bucket_key)
             raise
 
-        attempts.clear()
+        db.clear_login_failures(bucket_key)
         token = db.create_session(user["id"], ttl_hours=settings.session_ttl_hours)
         response.set_cookie(
             key=SESSION_COOKIE,
@@ -208,22 +227,27 @@ def create_app(
         token = _extract_token(request)
         if token:
             db.delete_session(token)
-        response.delete_cookie(SESSION_COOKIE)
+        response.delete_cookie(
+            key=SESSION_COOKIE,
+            httponly=True,
+            secure=settings.secure_cookies,
+            samesite="lax",
+        )
 
     @app.get("/api/auth/me", response_model=UserOut)
     def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         return user
 
-    # --- User Management (Manager) ---
+    # --- User Management (Admin only) ---
 
     @app.get("/api/users", response_model=list[UserOut])
-    def list_users(_manager: dict[str, Any] = Depends(require_manager)) -> list[dict[str, Any]]:
+    def list_users(_admin: dict[str, Any] = Depends(require_admin)) -> list[dict[str, Any]]:
         return db.list_users()
 
     @app.post("/api/users", response_model=UserOut, status_code=201)
     def create_user(
         payload: UserCreate,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> dict[str, Any]:
         return db.create_user(
             username=payload.username,
@@ -235,11 +259,11 @@ def create_app(
     @app.delete("/api/users/{user_id}", status_code=204)
     def delete_user(
         user_id: int,
-        manager: dict[str, Any] = Depends(require_manager),
+        admin: dict[str, Any] = Depends(require_admin),
     ) -> None:
-        db.delete_user(user_id, acting_user_id=manager["id"])
+        db.delete_user(user_id, acting_user_id=admin["id"])
 
-    # --- Locations (Manager) ---
+    # --- Locations (Read: Manager/Admin, Write: Admin only) ---
 
     @app.get("/api/locations", response_model=list[LocationOut])
     def list_locations(_manager: dict[str, Any] = Depends(require_manager)) -> list[dict[str, Any]]:
@@ -248,18 +272,23 @@ def create_app(
     @app.post("/api/locations", response_model=LocationOut, status_code=201)
     def create_location(
         payload: LocationCreate,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> dict[str, Any]:
-        return db.create_location(payload.name)
+        return db.create_location(
+            payload.name,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            radius_km=payload.radius_km,
+        )
 
     @app.delete("/api/locations/{location_id}", status_code=204)
     def delete_location(
         location_id: int,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> None:
         db.delete_location(location_id)
 
-    # --- Medicines (Manager) ---
+    # --- Medicines (Read: Manager/Admin, Write: Admin only) ---
 
     @app.get("/api/medicines", response_model=list[MedicineOut])
     def list_medicines(_manager: dict[str, Any] = Depends(require_manager)) -> list[dict[str, Any]]:
@@ -268,18 +297,18 @@ def create_app(
     @app.post("/api/medicines", response_model=MedicineOut, status_code=201)
     def create_medicine(
         payload: MedicineCreate,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> dict[str, Any]:
         return db.create_medicine(payload.name)
 
     @app.delete("/api/medicines/{medicine_id}", status_code=204)
     def delete_medicine(
         medicine_id: int,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> None:
         db.delete_medicine(medicine_id)
 
-    # --- Doctors (Manager) ---
+    # --- Doctors (Read: Manager/Admin, Write: Admin only) ---
 
     @app.get("/api/doctors", response_model=list[DoctorOut])
     def list_doctors(_manager: dict[str, Any] = Depends(require_manager)) -> list[dict[str, Any]]:
@@ -288,18 +317,23 @@ def create_app(
     @app.post("/api/doctors", response_model=DoctorOut, status_code=201)
     def create_doctor(
         payload: DoctorCreate,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> dict[str, Any]:
-        return db.create_doctor(payload.name, payload.location_id)
+        return db.create_doctor(
+            payload.name,
+            payload.location_id,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+        )
 
     @app.delete("/api/doctors/{doctor_id}", status_code=204)
     def delete_doctor(
         doctor_id: int,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> None:
         db.delete_doctor(doctor_id)
 
-    # --- Representatives (Manager) ---
+    # --- Representatives (Read: Manager/Admin, Write: Admin only) ---
 
     @app.get("/api/representatives", response_model=list[RepresentativeOut])
     def list_representatives(
@@ -310,7 +344,7 @@ def create_app(
     @app.post("/api/representatives", response_model=RepresentativeOut, status_code=201)
     def create_representative(
         payload: RepresentativeCreate,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> dict[str, Any]:
         return db.create_representative(
             name=payload.name,
@@ -322,7 +356,7 @@ def create_app(
     @app.delete("/api/representatives/{rep_id}", status_code=204)
     def delete_representative(
         rep_id: int,
-        _manager: dict[str, Any] = Depends(require_manager),
+        _admin: dict[str, Any] = Depends(require_admin),
     ) -> None:
         db.delete_representative(rep_id)
 
@@ -367,7 +401,7 @@ def create_app(
     @app.post("/api/requirements", response_model=DeliveryOut, status_code=201)
     def create_requirement(
         payload: DeliveryCreate,
-        _manager: dict[str, Any] = Depends(require_manager),
+        manager: dict[str, Any] = Depends(require_manager),
     ) -> dict[str, Any]:
         return db.create_requirement(
             rep_id=payload.rep_id,
@@ -375,6 +409,20 @@ def create_app(
             medicine_id=payload.medicine_id,
             sample_count=payload.sample_count,
             required_date=payload.date,
+            created_by=manager["id"],
+        )
+
+    @app.post("/api/requirements/batch", response_model=list[DeliveryOut], status_code=201)
+    def create_requirements_batch(
+        payload: RequirementBatchCreate,
+        manager: dict[str, Any] = Depends(require_manager),
+    ) -> list[dict[str, Any]]:
+        return db.create_requirements_batch(
+            rep_id=payload.rep_id,
+            doctor_id=payload.doctor_id,
+            required_date=payload.date,
+            items=[(item.medicine_id, item.sample_count) for item in payload.items],
+            created_by=manager["id"],
         )
 
     @app.delete("/api/requirements/{requirement_id}", status_code=204)
@@ -382,7 +430,12 @@ def create_app(
         requirement_id: int,
         _manager: dict[str, Any] = Depends(require_manager),
     ) -> None:
-        db.delete_requirement(requirement_id)
+        proof_files = db.delete_requirement(requirement_id)
+        base_dir = resolved_upload_dir.resolve()
+        for fname in proof_files:
+            candidate = (resolved_upload_dir / fname).resolve()
+            if candidate.is_relative_to(base_dir):
+                candidate.unlink(missing_ok=True)
 
     # --- Representative Portal (Rep) ---
 
@@ -404,6 +457,9 @@ def create_app(
         sample_count: int = Form(...),
         delivery_date: str = Form(...),
         notes: str = Form(default=""),
+        latitude: float | None = Form(default=None),
+        longitude: float | None = Form(default=None),
+        location_accuracy_m: float | None = Form(default=None),
         proof: UploadFile = File(...),
         rep_user: dict[str, Any] = Depends(require_rep),
     ) -> dict[str, Any]:
@@ -411,11 +467,22 @@ def create_app(
         if content_type not in ALLOWED_PROOF_TYPES:
             raise ValidationError("Proof file must be a JPG, PNG, WEBP image, or PDF document.")
 
-        data = await proof.read()
+        # Stream upload in bounded chunks to prevent unbounded memory buffering
+        chunks: list[bytes] = []
+        total_bytes = 0
+        chunk_size = 64 * 1024
+        while True:
+            chunk = await proof.read(chunk_size)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > settings.max_upload_bytes:
+                raise ValidationError("Proof file exceeds the 5 MB size limit.")
+            chunks.append(chunk)
+        data = b"".join(chunks)
+
         if not data:
             raise ValidationError("Uploaded proof file is empty.")
-        if len(data) > settings.max_upload_bytes:
-            raise ValidationError("Proof file exceeds the 5 MB size limit.")
         if not verify_file_signature(data, content_type):
             raise ValidationError(
                 "Uploaded file contents do not match its declared image/PDF format."
@@ -423,23 +490,30 @@ def create_app(
 
         ext = ALLOWED_PROOF_TYPES[content_type]
         stored_name = f"{uuid.uuid4().hex}{ext}"
+        safe_original_name = Path(proof.filename or f"proof{ext}").name[:180] or f"proof{ext}"
         dest = resolved_upload_dir / stored_name
-        dest.write_bytes(data)
 
-        try:
-            return db.create_claim(
-                requirement_id=requirement_id,
-                rep_id=rep_user["rep_id"],
-                sample_count=sample_count,
-                delivery_date=delivery_date,
-                notes=notes,
-                proof_filename=stored_name,
-                proof_original_name=proof.filename or f"proof{ext}",
-                proof_content_type=content_type,
-            )
-        except Exception:
-            dest.unlink(missing_ok=True)
-            raise
+        def _persist_claim() -> dict[str, Any]:
+            dest.write_bytes(data)
+            try:
+                return db.create_claim(
+                    requirement_id=requirement_id,
+                    rep_id=rep_user["rep_id"],
+                    sample_count=sample_count,
+                    delivery_date=delivery_date,
+                    notes=notes,
+                    proof_filename=stored_name,
+                    proof_original_name=safe_original_name,
+                    proof_content_type=content_type,
+                    latitude=latitude,
+                    longitude=longitude,
+                    location_accuracy_m=location_accuracy_m,
+                )
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
+
+        return await run_in_threadpool(_persist_claim)
 
     # --- Claims Review (Manager) & Proof Access (Manager or owning Rep) ---
 
@@ -471,39 +545,53 @@ def create_app(
         claim = db.get_claim(claim_id)
         if user["role"] == "rep" and claim["rep_id"] != user["rep_id"]:
             raise HTTPException(status_code=403, detail="Access denied.")
-        file_path = resolved_upload_dir / claim["proof_filename"]
-        if not file_path.exists():
+        base_dir = resolved_upload_dir.resolve()
+        file_path = (resolved_upload_dir / claim["proof_filename"]).resolve()
+        if not file_path.is_relative_to(base_dir) or not file_path.exists():
             raise HTTPException(status_code=404, detail="Proof file not found.")
+        safe_name = Path(claim["proof_original_name"]).name or file_path.name
         return FileResponse(
             file_path,
             media_type=claim["proof_content_type"],
             content_disposition_type="inline",
-            filename=claim["proof_original_name"],
+            filename=safe_name,
+            headers={"Content-Security-Policy": "sandbox"},
         )
 
-    # --- Compliance Reports ---
+    # --- Compliance Reports (parallelized across DB pool) ---
 
     @app.get("/api/reports")
-    def list_all_reports(
+    async def list_all_reports(
         _manager: dict[str, Any] = Depends(require_manager),
     ) -> list[dict[str, Any]]:
-        reports = []
-        for rep in db.list_representatives():
-            reqs = db.list_requirements(rep_id=rep["id"])
-            tras = db.list_transactions(rep_id=rep["id"])
-            reports.append(build_compliance_report(rep, reqs, tras))
-        return reports
+        reps, all_reqs, all_tras = await asyncio.gather(
+            run_in_threadpool(db.list_representatives),
+            run_in_threadpool(db.list_requirements),
+            run_in_threadpool(db.list_transactions),
+        )
+        reqs_by_rep: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for req in all_reqs:
+            reqs_by_rep[req["rep_id"]].append(req)
+        tras_by_rep: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for tra in all_tras:
+            tras_by_rep[tra["rep_id"]].append(tra)
+        return [
+            build_compliance_report(rep, reqs_by_rep[rep["id"]], tras_by_rep[rep["id"]])
+            for rep in reps
+        ]
 
     @app.get("/api/reports/{rep_id}")
-    def get_rep_report(
+    async def get_rep_report(
         rep_id: int,
         user: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
         if user["role"] == "rep" and user["rep_id"] != rep_id:
             raise HTTPException(status_code=403, detail="Access denied.")
-        rep = db.get_representative(rep_id)
-        reqs = db.list_requirements(rep_id=rep_id)
-        tras = db.list_transactions(rep_id=rep_id)
+        rep, reqs, tras = await asyncio.gather(
+            run_in_threadpool(db.get_representative, rep_id),
+            run_in_threadpool(db.list_requirements, rep_id),
+            run_in_threadpool(db.list_transactions, rep_id),
+        )
         return build_compliance_report(rep, reqs, tras)
 
     # --- Static Frontend ---
@@ -518,18 +606,36 @@ def create_app(
                 raise HTTPException(status_code=404, detail="UI not found")
             return FileResponse(index_file)
 
+        @app.get("/manifest.webmanifest", include_in_schema=False)
+        def serve_manifest() -> FileResponse:
+            manifest_file = STATIC_DIR / "manifest.webmanifest"
+            if not manifest_file.exists():
+                raise HTTPException(status_code=404, detail="Manifest not found")
+            return FileResponse(manifest_file, media_type="application/manifest+json")
+
+        @app.get("/sw.js", include_in_schema=False)
+        def serve_service_worker() -> FileResponse:
+            sw_file = STATIC_DIR / "sw.js"
+            if not sw_file.exists():
+                raise HTTPException(status_code=404, detail="Service worker not found")
+            return FileResponse(
+                sw_file,
+                media_type="application/javascript",
+                headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+            )
+
     return app
-
-
-app = create_app()
 
 
 def run() -> None:
     """Console entry point to start the web server."""
     settings = Settings.from_env()
+    worker_count = settings.workers if settings.is_postgres else 1
     uvicorn.run(
-        "rep_checker.app:app",
+        "rep_checker.app:create_app",
+        factory=True,
         host=settings.host,
         port=settings.port,
+        workers=worker_count,
         reload=False,
     )

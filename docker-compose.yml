@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-repchecker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repchecker}
+      POSTGRES_DB: ${POSTGRES_DB:-repchecker}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repchecker} -d ${POSTGRES_DB:-repchecker}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-repchecker}:${POSTGRES_PASSWORD:-repchecker}@db:5432/${POSTGRES_DB:-repchecker}
+      UPLOAD_DIR: /app/data/uploads
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      WORKERS: ${WORKERS:-2}
+      DB_POOL_MIN: ${DB_POOL_MIN:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-20}
+    volumes:
+      - uploads_data:/app/data/uploads
+
+volumes:
+  pg_data:
+  uploads_data:

@@ -16,31 +16,46 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 @dataclass(frozen=True)
 class Settings:
-    database_path: Path
+    database_url: str
     upload_dir: Path
     host: str = "0.0.0.0"
     port: int = 8000
+    workers: int = 1
+    db_pool_min: int = 2
+    db_pool_max: int = 20
     admin_username: str = "admin"
     admin_password: str = "admin123"
     session_ttl_hours: int = 24
     max_upload_bytes: int = 5 * 1024 * 1024
     secure_cookies: bool = False
 
+    @property
+    def is_postgres(self) -> bool:
+        return self.database_url.startswith(("postgresql://", "postgres://"))
+
     @classmethod
     def from_env(cls) -> Settings:
-        raw_path = os.getenv("DATABASE_PATH", "data/rep_checker.db")
+        raw_url = os.getenv("DATABASE_URL")
+        if not raw_url:
+            raw_url = os.getenv("DATABASE_PATH", "data/rep_checker.db")
         raw_upload = os.getenv("UPLOAD_DIR", "data/uploads")
         host = os.getenv("HOST", "0.0.0.0")
         port = int(os.getenv("PORT", "8000"))
+        workers = max(1, int(os.getenv("WORKERS", "1")))
+        db_pool_min = max(1, int(os.getenv("DB_POOL_MIN", "2")))
+        db_pool_max = max(db_pool_min, int(os.getenv("DB_POOL_MAX", "20")))
         admin_username = os.getenv("ADMIN_USERNAME", "admin")
         admin_password = os.getenv("ADMIN_PASSWORD", "admin123")
         session_ttl_hours = int(os.getenv("SESSION_TTL_HOURS", "24"))
         secure_cookies = _env_bool("SECURE_COOKIES", default=False)
         return cls(
-            database_path=Path(raw_path),
+            database_url=raw_url,
             upload_dir=Path(raw_upload),
             host=host,
             port=port,
+            workers=workers,
+            db_pool_min=db_pool_min,
+            db_pool_max=db_pool_max,
             admin_username=admin_username,
             admin_password=admin_password,
             session_ttl_hours=session_ttl_hours,

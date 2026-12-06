@@ -16,7 +16,7 @@ class LoginRequest(BaseModel):
 class UserOut(BaseModel):
     id: int
     username: str
-    role: Literal["manager", "rep"]
+    role: Literal["admin", "manager", "rep"]
     rep_id: int | None = None
     rep_name: str | None = None
 
@@ -24,7 +24,7 @@ class UserOut(BaseModel):
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=1, max_length=80)
     password: str = Field(..., min_length=4, max_length=128)
-    role: Literal["manager", "rep"]
+    role: Literal["admin", "manager", "rep"]
     rep_id: int | None = None
 
 
@@ -35,12 +35,18 @@ class LoginResponse(BaseModel):
 
 class LocationCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    radius_km: float = Field(default=25.0, gt=0.0, le=500.0)
 
 
 class LocationOut(BaseModel):
     id: int
     code: str
     name: str
+    latitude: float | None = None
+    longitude: float | None = None
+    radius_km: float = 25.0
 
 
 class MedicineCreate(BaseModel):
@@ -56,6 +62,8 @@ class MedicineOut(BaseModel):
 class DoctorCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     location_id: int
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
 
 
 class DoctorOut(BaseModel):
@@ -64,6 +72,8 @@ class DoctorOut(BaseModel):
     name: str
     location_id: int
     location_name: str
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class RepresentativeCreate(BaseModel):
@@ -88,6 +98,18 @@ class DeliveryCreate(BaseModel):
     medicine_id: int
     sample_count: int = Field(..., ge=0)
     date: date
+
+
+class BatchMedicineItem(BaseModel):
+    medicine_id: int
+    sample_count: int = Field(..., ge=0)
+
+
+class RequirementBatchCreate(BaseModel):
+    rep_id: int
+    doctor_id: int
+    date: date
+    items: list[BatchMedicineItem] = Field(..., min_length=1, max_length=50)
 
 
 class DeliveryOut(BaseModel):
@@ -131,6 +153,12 @@ class ClaimOut(BaseModel):
     proof_original_name: str
     proof_content_type: str
     proof_url: str
+    latitude: float | None = None
+    longitude: float | None = None
+    location_accuracy_m: float | None = None
+    distance_km: float | None = None
+    location_verified: bool | None = None
+    location_status: Literal["verified", "out_of_range", "unverified"] = "unverified"
     status: Literal["pending", "approved", "rejected"]
     review_notes: str
     reviewed_by_username: str | None = None
