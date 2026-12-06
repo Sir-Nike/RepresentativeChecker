@@ -393,7 +393,6 @@ function renderManagerDirectory() {
   populateSelect(document.getElementById("rep-loc-select"), state.locations, (l) => l.name, "Add a territory first");
   populateSelect(document.getElementById("req-rep-select"), state.representatives, (r) => `${r.name} (${r.location_name})`, "Add a representative first");
   populateSelect(document.getElementById("tra-rep-select"), state.representatives, (r) => `${r.name} (${r.location_name})`, "Add a representative first");
-  populateSelect(document.getElementById("tra-med-select"), state.medicines, (m) => m.name, "Add a medicine first");
   populateSelect(document.getElementById("report-rep-select"), state.representatives, (r) => `${r.code} - ${r.name} (${r.location_name})`, "No representatives");
   populateSelect(
     document.getElementById("user-rep-select"),
@@ -404,11 +403,12 @@ function renderManagerDirectory() {
 
   syncDoctorSelectForRep("req-rep-select", "req-doc-select");
   syncDoctorSelectForRep("tra-rep-select", "tra-doc-select");
-  syncReqMedicineRows();
+  syncMedicineRows("req-medicine-rows");
+  syncMedicineRows("tra-medicine-rows");
 }
 
-function updateMedRowRemoveButtons() {
-  const container = document.getElementById("req-medicine-rows");
+function updateMedRowRemoveButtons(containerId) {
+  const container = document.getElementById(containerId);
   if (!container) return;
   const rows = container.querySelectorAll(".med-row");
   rows.forEach((row) => {
@@ -417,12 +417,12 @@ function updateMedRowRemoveButtons() {
   });
 }
 
-function buildReqMedicineRow(selectedMedId = "", sampleCount = 10) {
+function buildMedicineRow(containerId, selectedMedId = "", sampleCount = 10) {
   const row = document.createElement("div");
   row.className = "med-row";
 
   const select = document.createElement("select");
-  select.className = "req-med-item";
+  select.className = "med-select-item";
   select.setAttribute("aria-label", "Medicine");
   select.required = true;
   populateSelect(select, state.medicines, (m) => m.name, "No medicines available");
@@ -430,7 +430,7 @@ function buildReqMedicineRow(selectedMedId = "", sampleCount = 10) {
 
   const countInput = document.createElement("input");
   countInput.type = "number";
-  countInput.className = "req-count-item";
+  countInput.className = "med-count-item";
   countInput.setAttribute("aria-label", "Samples");
   countInput.min = "0";
   countInput.value = String(sampleCount);
@@ -443,7 +443,7 @@ function buildReqMedicineRow(selectedMedId = "", sampleCount = 10) {
   rmBtn.textContent = "Remove";
   rmBtn.addEventListener("click", () => {
     row.remove();
-    updateMedRowRemoveButtons();
+    updateMedRowRemoveButtons(containerId);
   });
 
   row.appendChild(select);
@@ -452,20 +452,20 @@ function buildReqMedicineRow(selectedMedId = "", sampleCount = 10) {
   return row;
 }
 
-function syncReqMedicineRows() {
-  const container = document.getElementById("req-medicine-rows");
+function syncMedicineRows(containerId) {
+  const container = document.getElementById(containerId);
   if (!container) return;
   const existing = container.querySelectorAll(".med-row");
   if (existing.length === 0) {
-    container.appendChild(buildReqMedicineRow("", 10));
-    updateMedRowRemoveButtons();
+    container.appendChild(buildMedicineRow(containerId, "", 10));
+    updateMedRowRemoveButtons(containerId);
     return;
   }
   existing.forEach((row) => {
-    const sel = row.querySelector(".req-med-item");
+    const sel = row.querySelector(".med-select-item");
     if (sel) populateSelect(sel, state.medicines, (m) => m.name, "No medicines available");
   });
-  updateMedRowRemoveButtons();
+  updateMedRowRemoveButtons(containerId);
 }
 
 function renderDeliveryTable(tbodyId, countId, rows, resource, query) {
@@ -964,14 +964,50 @@ function captureDeviceLocation() {
 function openClaimModal(requirementId) {
   const req = state.repRequirements.find((r) => r.id === requirementId);
   if (!req) return;
-  document.getElementById("claim-req-id").value = req.id;
-  document.getElementById("claim-sample-count").value = req.sample_count;
+
+  // Group all actionable medicines assigned for this same doctor visit (same doctor + required date)
+  const visitReqs = state.repRequirements.filter(
+    (r) =>
+      r.doctor_id === req.doctor_id &&
+      r.date === req.date &&
+      (r.claim_status === "unclaimed" || r.claim_status === "rejected")
+  );
+  const itemsToRender = visitReqs.length ? visitReqs : [req];
+
   document.getElementById("claim-delivery-date").value = req.date;
   document.getElementById("claim-notes").value = "";
   resetDropzone();
   resetGeoCapture();
+
+  const itemsContainer = document.getElementById("claim-visit-items");
+  itemsContainer.innerHTML = itemsToRender
+    .map(
+      (item) => `<div class="med-row claim-visit-row" data-req-id="${item.id}">
+        <label class="inline-form" style="gap:8px;margin:0;cursor:pointer">
+          <input type="checkbox" class="claim-item-check" style="width:auto" checked />
+          <span><strong>${escapeHtml(item.medicine_name)}</strong> <span class="muted">(${escapeHtml(item.code)}, target ${item.sample_count})</span></span>
+        </label>
+        <input type="number" class="claim-item-count" min="0" value="${item.sample_count}" aria-label="Samples for ${escapeHtml(item.medicine_name)}" required />
+        <span></span>
+      </div>`
+    )
+    .join("");
+  itemsContainer.querySelectorAll(".claim-visit-row").forEach((row) => {
+    const chk = row.querySelector(".claim-item-check");
+    const cnt = row.querySelector(".claim-item-count");
+    if (chk && cnt) {
+      chk.addEventListener("change", () => {
+        cnt.disabled = !chk.checked;
+      });
+    }
+  });
+
+  const medLabel =
+    itemsToRender.length === 1
+      ? `<strong>${escapeHtml(req.medicine_name)}</strong>`
+      : `<strong>${itemsToRender.length} medicines</strong>`;
   document.getElementById("claim-modal-summary").innerHTML =
-    `<strong>${escapeHtml(req.code)}</strong>: Deliver <strong>${req.sample_count}</strong> samples of <strong>${escapeHtml(req.medicine_name)}</strong> to <strong>Dr. ${escapeHtml(req.doctor_name)}</strong> (${escapeHtml(req.location_name)}) by <strong>${escapeHtml(req.date)}</strong>.`;
+    `Visit to <strong>Dr. ${escapeHtml(req.doctor_name)}</strong> (${escapeHtml(req.location_name)}) on <strong>${escapeHtml(req.date)}</strong> for ${medLabel}. One proof photo and GPS capture covers all selected medicines.`;
   document.getElementById("claim-modal").classList.remove("hidden");
   captureDeviceLocation();
 }
@@ -1313,15 +1349,30 @@ dropzone.addEventListener("drop", (e) => {
 document.getElementById("form-claim").addEventListener("submit", async (event) => {
   event.preventDefault();
   const submitBtn = event.target.querySelector('button[type="submit"]');
+  const selectedItems = Array.from(document.querySelectorAll("#claim-visit-items .claim-visit-row"))
+    .filter((row) => row.querySelector(".claim-item-check")?.checked)
+    .map((row) => ({
+      requirement_id: Number(row.dataset.reqId),
+      sample_count: Number(row.querySelector(".claim-item-count").value),
+    }));
+
+  if (!selectedItems.length) {
+    showToast("Select at least one medicine for this visit.", "error");
+    return;
+  }
+
   const formData = new FormData(event.target);
+  formData.set("items_json", JSON.stringify(selectedItems));
   for (const key of ["latitude", "longitude", "location_accuracy_m"]) {
     if (!formData.get(key)) formData.delete(key);
   }
   await withBusy(submitBtn, "Uploading...", async () => {
     try {
-      await api("/api/rep/claims", { method: "POST", body: formData });
+      const created = await api("/api/rep/claims/batch", { method: "POST", body: formData });
       closeClaimModal();
-      showToast("Proof submitted for manager verification.");
+      showToast(
+        `Submitted delivery proof for ${created.length} medicine${created.length === 1 ? "" : "s"}.`
+      );
       await refreshRep();
     } catch (err) {
       showToast(err.message, "error");
@@ -1377,78 +1428,106 @@ bindManagerForm("form-user", "/api/users", (d) => ({
   role: d.role,
   rep_id: d.role === "rep" && d.rep_id ? Number(d.rep_id) : null,
 }));
-document.getElementById("add-req-med-row").addEventListener("click", () => {
-  const container = document.getElementById("req-medicine-rows");
-  const usedIds = new Set(
-    Array.from(container.querySelectorAll(".req-med-item")).map((s) => Number(s.value))
-  );
-  const nextMed = state.medicines.find((m) => !usedIds.has(m.id));
-  container.appendChild(buildReqMedicineRow(nextMed ? nextMed.id : "", 10));
-  updateMedRowRemoveButtons();
-});
-
-document.getElementById("form-requirement").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.target;
-  const submitBtn = form.querySelector('button[type="submit"]');
-  const warnEl = document.getElementById("req-conflict-warning");
-  warnEl.classList.add("hidden");
-  warnEl.textContent = "";
-
-  const repId = Number(document.getElementById("req-rep-select").value);
-  const doctorId = Number(document.getElementById("req-doc-select").value);
-  const reqDate = document.getElementById("req-date").value;
-  const rows = Array.from(document.querySelectorAll("#req-medicine-rows .med-row"));
-  const items = rows.map((row) => ({
-    medicine_id: Number(row.querySelector(".req-med-item").value),
-    sample_count: Number(row.querySelector(".req-count-item").value),
-  }));
-
-  const seenMeds = new Set();
-  for (const item of items) {
-    if (seenMeds.has(item.medicine_id)) {
-      const msg = "Each medicine can only be added once per doctor visit.";
-      warnEl.textContent = msg;
-      warnEl.classList.remove("hidden");
-      showToast(msg, "error");
-      return;
-    }
-    seenMeds.add(item.medicine_id);
-  }
-
-  await withBusy(submitBtn, "Saving...", async () => {
-    try {
-      const created = await api("/api/requirements/batch", {
-        method: "POST",
-        body: JSON.stringify({
-          rep_id: repId,
-          doctor_id: doctorId,
-          date: reqDate,
-          items,
-        }),
-      });
-      form.reset();
-      const container = document.getElementById("req-medicine-rows");
-      container.innerHTML = "";
-      container.appendChild(buildReqMedicineRow("", 10));
-      updateMedRowRemoveButtons();
-      showToast(`Assigned ${created.length} medicine requirement${created.length === 1 ? "" : "s"}.`);
-      await refreshManager();
-    } catch (err) {
-      warnEl.textContent = err.message;
-      warnEl.classList.remove("hidden");
-      showToast(err.message, "error");
-    }
+function bindBatchMedicineForm({
+  addBtnId,
+  containerId,
+  formId,
+  warningId,
+  repSelectId,
+  docSelectId,
+  dateInputId,
+  endpoint,
+  successVerb,
+}) {
+  document.getElementById(addBtnId).addEventListener("click", () => {
+    const container = document.getElementById(containerId);
+    const usedIds = new Set(
+      Array.from(container.querySelectorAll(".med-select-item")).map((s) => Number(s.value))
+    );
+    const nextMed = state.medicines.find((m) => !usedIds.has(m.id));
+    container.appendChild(buildMedicineRow(containerId, nextMed ? nextMed.id : "", 10));
+    updateMedRowRemoveButtons(containerId);
   });
+
+  document.getElementById(formId).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const warnEl = document.getElementById(warningId);
+    warnEl.classList.add("hidden");
+    warnEl.textContent = "";
+
+    const repId = Number(document.getElementById(repSelectId).value);
+    const doctorId = Number(document.getElementById(docSelectId).value);
+    const entryDate = document.getElementById(dateInputId).value;
+    const rows = Array.from(document.querySelectorAll(`#${containerId} .med-row`));
+    const items = rows.map((row) => ({
+      medicine_id: Number(row.querySelector(".med-select-item").value),
+      sample_count: Number(row.querySelector(".med-count-item").value),
+    }));
+
+    const seenMeds = new Set();
+    for (const item of items) {
+      if (seenMeds.has(item.medicine_id)) {
+        const msg = "Each medicine can only be added once per doctor visit.";
+        warnEl.textContent = msg;
+        warnEl.classList.remove("hidden");
+        showToast(msg, "error");
+        return;
+      }
+      seenMeds.add(item.medicine_id);
+    }
+
+    await withBusy(submitBtn, "Saving...", async () => {
+      try {
+        const created = await api(endpoint, {
+          method: "POST",
+          body: JSON.stringify({
+            rep_id: repId,
+            doctor_id: doctorId,
+            date: entryDate,
+            items,
+          }),
+        });
+        form.reset();
+        const container = document.getElementById(containerId);
+        container.innerHTML = "";
+        container.appendChild(buildMedicineRow(containerId, "", 10));
+        updateMedRowRemoveButtons(containerId);
+        showToast(`${successVerb} ${created.length} medicine${created.length === 1 ? "" : "s"}.`);
+        await refreshManager();
+      } catch (err) {
+        warnEl.textContent = err.message;
+        warnEl.classList.remove("hidden");
+        showToast(err.message, "error");
+      }
+    });
+  });
+}
+
+bindBatchMedicineForm({
+  addBtnId: "add-req-med-row",
+  containerId: "req-medicine-rows",
+  formId: "form-requirement",
+  warningId: "req-conflict-warning",
+  repSelectId: "req-rep-select",
+  docSelectId: "req-doc-select",
+  dateInputId: "req-date",
+  endpoint: "/api/requirements/batch",
+  successVerb: "Assigned",
 });
 
-bindManagerForm("form-transaction", "/api/transactions", (d) => ({
-  rep_id: Number(d.rep_id),
-  doctor_id: Number(d.doctor_id),
-  medicine_id: Number(d.medicine_id),
-  sample_count: Number(d.sample_count),
-  date: d.date,
-}));
+bindBatchMedicineForm({
+  addBtnId: "add-tra-med-row",
+  containerId: "tra-medicine-rows",
+  formId: "form-transaction",
+  warningId: "tra-form-warning",
+  repSelectId: "tra-rep-select",
+  docSelectId: "tra-doc-select",
+  dateInputId: "tra-date",
+  endpoint: "/api/transactions/batch",
+  successVerb: "Recorded",
+});
 
 // --- Bug Report Modal ---
 

@@ -1225,6 +1225,89 @@ class Database:
             delivery_date,
         )
 
+    def create_transactions_batch(
+        self,
+        rep_id: int,
+        doctor_id: int,
+        delivery_date: str | date,
+        items: Sequence[tuple[int, int]],
+    ) -> list[dict[str, Any]]:
+        """Atomically record one or more medicines delivered during a single doctor visit."""
+        if not items:
+            raise ValidationError("At least one medicine must be specified.")
+        iso_date = _validate_iso_date(delivery_date)
+        seen_meds: set[int] = set()
+        for med_id, count in items:
+            if count < 0:
+                raise ValidationError("Sample count cannot be negative.")
+            if med_id in seen_meds:
+                raise ValidationError("Duplicate medicine selected in the same visit.")
+            seen_meds.add(med_id)
+
+        created: list[dict[str, Any]] = []
+        with self.connect(immediate=True) as con:
+            rep = con.execute(
+                """
+                SELECT r.id, r.name, r.location_id, l.name AS location_name
+                FROM representatives r
+                JOIN locations l ON r.location_id = l.id
+                WHERE r.id = ?
+                """,
+                (rep_id,),
+            ).fetchone()
+            if rep is None:
+                raise NotFoundError(f"Representative {rep_id} not found.")
+
+            doc = con.execute(
+                "SELECT id, name, location_id FROM doctors WHERE id = ?",
+                (doctor_id,),
+            ).fetchone()
+            if doc is None:
+                raise NotFoundError(f"Doctor {doctor_id} not found.")
+
+            if rep["location_id"] != doc["location_id"]:
+                raise ValidationError("Representative and Doctor must belong to the same location.")
+
+            loc_id = int(rep["location_id"])
+            loc_name = str(rep["location_name"])
+
+            validated_meds: list[tuple[dict[str, Any], int]] = []
+            for med_id, count in items:
+                med = con.execute(
+                    "SELECT id, name FROM medicines WHERE id = ?",
+                    (med_id,),
+                ).fetchone()
+                if med is None:
+                    raise NotFoundError(f"Medicine {med_id} not found.")
+                validated_meds.append((dict(med), count))
+
+            for med, count in validated_meds:
+                record_id = con.insert_returning_id(
+                    """
+                    INSERT INTO transactions
+                        (rep_id, doctor_id, medicine_id, sample_count, location_id, delivery_date)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (rep_id, doctor_id, med["id"], count, loc_id, iso_date),
+                )
+                created.append(
+                    {
+                        "id": record_id,
+                        "code": format_code("TRA", record_id),
+                        "rep_id": rep_id,
+                        "rep_name": rep["name"],
+                        "doctor_id": doctor_id,
+                        "doctor_name": doc["name"],
+                        "medicine_id": med["id"],
+                        "medicine_name": med["name"],
+                        "sample_count": count,
+                        "location_id": loc_id,
+                        "location_name": loc_name,
+                        "date": iso_date,
+                    }
+                )
+        return created
+
     def delete_transaction(self, transaction_id: int) -> None:
         with self.connect() as con:
             cur = con.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
@@ -1425,11 +1508,23 @@ class Database:
             if req_row is None:
                 raise NotFoundError(f"Requirement {requirement_id} not found.")
             proof_rows = con.execute(
-                "SELECT proof_filename FROM claims WHERE requirement_id = ?",
+                "SELECT DISTINCT proof_filename FROM claims WHERE requirement_id = ?",
                 (requirement_id,),
             ).fetchall()
             con.execute("DELETE FROM requirements WHERE id = ?", (requirement_id,))
-        return [r["proof_filename"] for r in proof_rows]
+            # Only return proof files no longer referenced by any other claim (shared visit proofs)
+            removable: list[str] = []
+            for row in sorted(proof_rows, key=lambda r: r["proof_filename"]):
+                fname = row["proof_filename"]
+                if con.is_postgres:
+                    con.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (fname,))
+                still_used = con.execute(
+                    "SELECT 1 FROM claims WHERE proof_filename = ? LIMIT 1",
+                    (fname,),
+                ).fetchone()
+                if still_used is None:
+                    removable.append(fname)
+        return removable
 
     # --- Claims & Verification ---
 
@@ -1535,8 +1630,35 @@ class Database:
         longitude: float | None = None,
         location_accuracy_m: float | None = None,
     ) -> dict[str, Any]:
-        if sample_count < 0:
-            raise ValidationError("Sample count cannot be negative.")
+        return self.create_claims_batch(
+            items=[(requirement_id, sample_count)],
+            rep_id=rep_id,
+            delivery_date=delivery_date,
+            notes=notes,
+            proof_filename=proof_filename,
+            proof_original_name=proof_original_name,
+            proof_content_type=proof_content_type,
+            latitude=latitude,
+            longitude=longitude,
+            location_accuracy_m=location_accuracy_m,
+        )[0]
+
+    def create_claims_batch(
+        self,
+        items: Sequence[tuple[int, int]],
+        rep_id: int,
+        delivery_date: str | date,
+        notes: str,
+        proof_filename: str,
+        proof_original_name: str,
+        proof_content_type: str,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        location_accuracy_m: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Atomically submit proof + GPS for multiple medicine requirements in a single doctor visit."""
+        if not items:
+            raise ValidationError("At least one requirement must be specified.")
         iso_date = _validate_iso_date(delivery_date)
         lat, lon = _validate_coords(latitude, longitude)
         if location_accuracy_m is not None and (
@@ -1547,89 +1669,120 @@ class Database:
         if len(cleaned_notes) > 500:
             raise ValidationError("Notes cannot exceed 500 characters.")
 
+        seen_reqs: set[int] = set()
+        for req_id, count in items:
+            if count < 0:
+                raise ValidationError("Sample count cannot be negative.")
+            if req_id in seen_reqs:
+                raise ValidationError("Duplicate requirement in visit submission.")
+            seen_reqs.add(req_id)
+
+        # Lock requirements in deterministic sorted ID order to prevent PostgreSQL deadlocks
+        ordered_items = sorted(items, key=lambda pair: pair[0])
+
+        created_claims: list[dict[str, Any]] = []
         with self.connect(immediate=True) as con:
-            req = con.execute(
-                f"""
-                SELECT
-                    req.id, req.rep_id,
-                    d.latitude AS doc_lat, d.longitude AS doc_lon,
-                    l.latitude AS loc_lat, l.longitude AS loc_lon, l.radius_km AS loc_radius_km
-                FROM requirements req
-                JOIN doctors d ON req.doctor_id = d.id
-                JOIN locations l ON req.location_id = l.id
-                WHERE req.id = ?{con.for_update("req")}
-                """,
-                (requirement_id,),
-            ).fetchone()
-            if req is None:
-                raise NotFoundError(f"Requirement {requirement_id} not found.")
-            if int(req["rep_id"]) != rep_id:
-                raise ValidationError(
-                    "You can only submit claims for your own assigned requirements."
-                )
+            visit_doctor_id: int | None = None
+            prepared: list[tuple[int, int, float | None, bool | int | None]] = []
 
-            existing = con.execute(
-                """
-                SELECT id, status FROM claims
-                WHERE requirement_id = ? AND status IN ('pending', 'approved')
-                LIMIT 1
-                """,
-                (requirement_id,),
-            ).fetchone()
-            if existing is not None:
-                raise ConflictError(f"Requirement already has a {existing['status']} claim.")
-
-            distance_km: float | None = None
-            location_verified: bool | int | None = None
-            if lat is not None and lon is not None:
-                accuracy_buffer_km = min(
-                    (location_accuracy_m or 0.0) / 1000.0,
-                    MAX_ACCURACY_BUFFER_KM,
-                )
-                if req["doc_lat"] is not None and req["doc_lon"] is not None:
-                    distance_km = round(haversine_km(lat, lon, req["doc_lat"], req["doc_lon"]), 3)
-                    allowed_km = CLINIC_RADIUS_KM + accuracy_buffer_km
-                    is_ok = distance_km <= allowed_km
-                    location_verified = is_ok if con.is_postgres else (1 if is_ok else 0)
-                elif req["loc_lat"] is not None and req["loc_lon"] is not None:
-                    distance_km = round(haversine_km(lat, lon, req["loc_lat"], req["loc_lon"]), 3)
-                    allowed_km = float(req["loc_radius_km"] or 25.0) + accuracy_buffer_km
-                    is_ok = distance_km <= allowed_km
-                    location_verified = is_ok if con.is_postgres else (1 if is_ok else 0)
-
-            try:
-                claim_id = con.insert_returning_id(
-                    """
-                    INSERT INTO claims (
-                        requirement_id, rep_id, sample_count, delivery_date, notes,
-                        proof_filename, proof_original_name, proof_content_type,
-                        latitude, longitude, location_accuracy_m, distance_km, location_verified,
-                        status, created_at
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+            for req_id, count in ordered_items:
+                req = con.execute(
+                    f"""
+                    SELECT
+                        req.id, req.rep_id, req.doctor_id,
+                        d.latitude AS doc_lat, d.longitude AS doc_lon,
+                        l.latitude AS loc_lat, l.longitude AS loc_lon, l.radius_km AS loc_radius_km
+                    FROM requirements req
+                    JOIN doctors d ON req.doctor_id = d.id
+                    JOIN locations l ON req.location_id = l.id
+                    WHERE req.id = ?{con.for_update("req")}
                     """,
-                    (
-                        requirement_id,
-                        rep_id,
-                        sample_count,
-                        iso_date,
-                        cleaned_notes,
-                        proof_filename,
-                        proof_original_name,
-                        proof_content_type,
-                        lat,
-                        lon,
-                        float(location_accuracy_m) if location_accuracy_m is not None else None,
-                        distance_km,
-                        location_verified,
-                        _utc_iso(),
-                    ),
-                )
-            except _INTEGRITY_ERRORS as exc:
-                raise ConflictError("Requirement already has an active claim.") from exc
+                    (req_id,),
+                ).fetchone()
+                if req is None:
+                    raise NotFoundError(f"Requirement {req_id} not found.")
+                if int(req["rep_id"]) != rep_id:
+                    raise ValidationError(
+                        "You can only submit claims for your own assigned requirements."
+                    )
+                if visit_doctor_id is None:
+                    visit_doctor_id = int(req["doctor_id"])
+                elif int(req["doctor_id"]) != visit_doctor_id:
+                    raise ValidationError(
+                        "All medicines in a single visit submission must be for the same doctor."
+                    )
 
-            row = con.execute(self._CLAIM_SELECT_SQL + " WHERE c.id = ?", (claim_id,)).fetchone()
-        return self._serialize_claim(row)
+                existing = con.execute(
+                    """
+                    SELECT id, status FROM claims
+                    WHERE requirement_id = ? AND status IN ('pending', 'approved')
+                    LIMIT 1
+                    """,
+                    (req_id,),
+                ).fetchone()
+                if existing is not None:
+                    raise ConflictError(f"Requirement already has a {existing['status']} claim.")
+
+                distance_km: float | None = None
+                location_verified: bool | int | None = None
+                if lat is not None and lon is not None:
+                    accuracy_buffer_km = min(
+                        (location_accuracy_m or 0.0) / 1000.0,
+                        MAX_ACCURACY_BUFFER_KM,
+                    )
+                    if req["doc_lat"] is not None and req["doc_lon"] is not None:
+                        distance_km = round(
+                            haversine_km(lat, lon, req["doc_lat"], req["doc_lon"]), 3
+                        )
+                        allowed_km = CLINIC_RADIUS_KM + accuracy_buffer_km
+                        is_ok = distance_km <= allowed_km
+                        location_verified = is_ok if con.is_postgres else (1 if is_ok else 0)
+                    elif req["loc_lat"] is not None and req["loc_lon"] is not None:
+                        distance_km = round(
+                            haversine_km(lat, lon, req["loc_lat"], req["loc_lon"]), 3
+                        )
+                        allowed_km = float(req["loc_radius_km"] or 25.0) + accuracy_buffer_km
+                        is_ok = distance_km <= allowed_km
+                        location_verified = is_ok if con.is_postgres else (1 if is_ok else 0)
+                prepared.append((req_id, count, distance_km, location_verified))
+
+            now_iso = _utc_iso()
+            for req_id, count, distance_km, location_verified in prepared:
+                try:
+                    claim_id = con.insert_returning_id(
+                        """
+                        INSERT INTO claims (
+                            requirement_id, rep_id, sample_count, delivery_date, notes,
+                            proof_filename, proof_original_name, proof_content_type,
+                            latitude, longitude, location_accuracy_m, distance_km, location_verified,
+                            status, created_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                        """,
+                        (
+                            req_id,
+                            rep_id,
+                            count,
+                            iso_date,
+                            cleaned_notes,
+                            proof_filename,
+                            proof_original_name,
+                            proof_content_type,
+                            lat,
+                            lon,
+                            float(location_accuracy_m) if location_accuracy_m is not None else None,
+                            distance_km,
+                            location_verified,
+                            now_iso,
+                        ),
+                    )
+                except _INTEGRITY_ERRORS as exc:
+                    raise ConflictError("Requirement already has an active claim.") from exc
+                row = con.execute(
+                    self._CLAIM_SELECT_SQL + " WHERE c.id = ?", (claim_id,)
+                ).fetchone()
+                created_claims.append(self._serialize_claim(row))
+        return created_claims
 
     def get_claim(self, claim_id: int) -> dict[str, Any]:
         with self.connect() as con:

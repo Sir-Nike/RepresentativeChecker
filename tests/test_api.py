@@ -700,3 +700,160 @@ def test_bug_report_submission_and_admin_inbox(tmp_path):
     )
     assert upd.status_code == 200
     assert upd.json()["status"] == "resolved"
+
+
+def test_multi_medicine_visit_claims_and_batch_transactions(tmp_path):
+    import json
+
+    app = create_app(db_path=tmp_path / "visit_test.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+    admin_hdr = _login(client, "admin", "admin123")
+
+    loc = client.post(
+        "/api/locations",
+        json={"name": "Jaipur", "latitude": 26.9124, "longitude": 75.7873, "radius_km": 20.0},
+        headers=admin_hdr,
+    ).json()
+    med1 = client.post("/api/medicines", json={"name": "MedA"}, headers=admin_hdr).json()
+    med2 = client.post("/api/medicines", json={"name": "MedB"}, headers=admin_hdr).json()
+    doc1 = client.post(
+        "/api/doctors",
+        json={
+            "name": "DocOne",
+            "location_id": loc["id"],
+            "latitude": 26.9130,
+            "longitude": 75.7880,
+        },
+        headers=admin_hdr,
+    ).json()
+    doc2 = client.post(
+        "/api/doctors",
+        json={"name": "DocTwo", "location_id": loc["id"]},
+        headers=admin_hdr,
+    ).json()
+    rep = client.post(
+        "/api/representatives",
+        json={"name": "Tara", "location_id": loc["id"], "username": "tara", "password": "pw123"},
+        headers=admin_hdr,
+    ).json()
+    rep_hdr = _login(client, "tara", "pw123")
+
+    # 1. Manager records multi-medicine manual delivery via /api/transactions/batch
+    tra_batch = client.post(
+        "/api/transactions/batch",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc1["id"],
+            "date": "2026-12-01",
+            "items": [
+                {"medicine_id": med1["id"], "sample_count": 6},
+                {"medicine_id": med2["id"], "sample_count": 4},
+            ],
+        },
+        headers=admin_hdr,
+    )
+    assert tra_batch.status_code == 201
+    assert len(tra_batch.json()) == 2
+
+    # Duplicate medicine in batch transaction fails with 400
+    dup_tra = client.post(
+        "/api/transactions/batch",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc1["id"],
+            "date": "2026-12-02",
+            "items": [
+                {"medicine_id": med1["id"], "sample_count": 5},
+                {"medicine_id": med1["id"], "sample_count": 3},
+            ],
+        },
+        headers=admin_hdr,
+    )
+    assert dup_tra.status_code == 400
+
+    # 2. Assign 2 medicines for DocOne and 1 medicine for DocTwo
+    reqs_doc1 = client.post(
+        "/api/requirements/batch",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc1["id"],
+            "date": "2026-12-10",
+            "items": [
+                {"medicine_id": med1["id"], "sample_count": 10},
+                {"medicine_id": med2["id"], "sample_count": 8},
+            ],
+        },
+        headers=admin_hdr,
+    ).json()
+    req_doc2 = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc2["id"],
+            "medicine_id": med1["id"],
+            "sample_count": 5,
+            "date": "2026-12-10",
+        },
+        headers=admin_hdr,
+    ).json()
+
+    png_bytes = b"\x89PNG\r\n\x1a\nfakevisit"
+    upload_dir = tmp_path / "uploads"
+
+    # Mixing two different doctors in one visit claim fails with 400 and leaves no orphan file
+    mixed = client.post(
+        "/api/rep/claims/batch",
+        data={
+            "items_json": json.dumps(
+                [
+                    {"requirement_id": reqs_doc1[0]["id"], "sample_count": 10},
+                    {"requirement_id": req_doc2["id"], "sample_count": 5},
+                ]
+            ),
+            "delivery_date": "2026-12-10",
+        },
+        files={"proof": ("mixed.png", png_bytes, "image/png")},
+        headers=rep_hdr,
+    )
+    assert mixed.status_code == 400
+    assert list(upload_dir.iterdir()) == []
+
+    # 3. Rep submits 1 proof photo + 1 GPS capture for BOTH medicines of DocOne's visit
+    visit_claim = client.post(
+        "/api/rep/claims/batch",
+        data={
+            "items_json": json.dumps(
+                [
+                    {"requirement_id": reqs_doc1[0]["id"], "sample_count": 10},
+                    {"requirement_id": reqs_doc1[1]["id"], "sample_count": 8},
+                ]
+            ),
+            "delivery_date": "2026-12-10",
+            "notes": "Delivered both medicines during single clinic visit",
+            "latitude": "26.9132",
+            "longitude": "75.7881",
+            "location_accuracy_m": "15.0",
+        },
+        files={"proof": ("visit_receipt.png", png_bytes, "image/png")},
+        headers=rep_hdr,
+    )
+    assert visit_claim.status_code == 201, visit_claim.text
+    claims = visit_claim.json()
+    assert len(claims) == 2
+    assert all(c["location_verified"] is True for c in claims)
+    assert len(list(upload_dir.iterdir())) == 1
+
+    # 4. Shared proof safety: deleting 1 requirement keeps proof alive for the 2nd claim;
+    #    deleting the 2nd requirement removes the proof file from disk
+    assert (
+        client.delete(f"/api/requirements/{reqs_doc1[0]['id']}", headers=admin_hdr).status_code
+        == 204
+    )
+    assert len(list(upload_dir.iterdir())) == 1
+    assert client.get(claims[1]["proof_url"], headers=admin_hdr).status_code == 200
+
+    assert (
+        client.delete(f"/api/requirements/{reqs_doc1[1]['id']}", headers=admin_hdr).status_code
+        == 204
+    )
+    assert list(upload_dir.iterdir()) == []

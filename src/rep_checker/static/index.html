@@ -290,28 +290,37 @@
 
           <div id="tra-form-card" class="surface-card hidden">
             <h2 class="card-title">Record delivery manually</h2>
-            <form id="form-transaction" class="grid-form">
-              <div class="field">
-                <label for="tra-rep-select">Representative</label>
-                <select name="rep_id" id="tra-rep-select" required></select>
+            <div id="tra-form-warning" class="callout callout-bad hidden" role="alert" style="margin-bottom:12px"></div>
+            <form id="form-transaction" class="form-stack">
+              <div class="grid-form">
+                <div class="field">
+                  <label for="tra-rep-select">Representative</label>
+                  <select name="rep_id" id="tra-rep-select" required></select>
+                </div>
+                <div class="field">
+                  <label for="tra-doc-select">Doctor (same territory)</label>
+                  <select name="doctor_id" id="tra-doc-select" required></select>
+                </div>
+                <div class="field">
+                  <label for="tra-date">Delivery date</label>
+                  <input id="tra-date" type="date" name="date" required />
+                </div>
               </div>
+
               <div class="field">
-                <label for="tra-doc-select">Doctor (same territory)</label>
-                <select name="doctor_id" id="tra-doc-select" required></select>
+                <div class="inline-form" style="justify-content:space-between">
+                  <label>Medicines delivered during this visit</label>
+                  <button type="button" id="add-tra-med-row" class="btn btn-secondary btn-sm">+ Add medicine</button>
+                </div>
+                <div class="med-rows-header" aria-hidden="true">
+                  <span>Medicine</span>
+                  <span>Samples</span>
+                  <span></span>
+                </div>
+                <div id="tra-medicine-rows" class="med-rows"></div>
               </div>
-              <div class="field">
-                <label for="tra-med-select">Medicine</label>
-                <select name="medicine_id" id="tra-med-select" required></select>
-              </div>
-              <div class="field">
-                <label for="tra-count">Samples</label>
-                <input id="tra-count" type="number" name="sample_count" min="0" value="10" required />
-              </div>
-              <div class="field">
-                <label for="tra-date">Delivery date</label>
-                <input id="tra-date" type="date" name="date" required />
-              </div>
-              <div class="field field-action">
+
+              <div class="inline-form" style="justify-content:flex-end">
                 <button type="submit" class="btn btn-primary">Save delivery</button>
               </div>
             </form>
@@ -524,16 +533,14 @@
       </div>
       <div id="claim-modal-summary" class="callout callout-neutral"></div>
       <form id="form-claim" class="form-stack">
-        <input type="hidden" name="requirement_id" id="claim-req-id" />
-        <div class="two-col">
-          <div class="field">
-            <label for="claim-sample-count">Samples Delivered</label>
-            <input type="number" name="sample_count" id="claim-sample-count" min="0" required />
-          </div>
-          <div class="field">
-            <label for="claim-delivery-date">Delivery Date</label>
-            <input type="date" name="delivery_date" id="claim-delivery-date" required />
-          </div>
+        <div class="field">
+          <label for="claim-delivery-date">Delivery date</label>
+          <input type="date" name="delivery_date" id="claim-delivery-date" required />
+        </div>
+
+        <div class="field">
+          <label>Medicines delivered during this visit</label>
+          <div id="claim-visit-items" class="med-rows"></div>
         </div>
 
         <div class="field">

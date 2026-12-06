@@ -112,6 +112,13 @@ class RequirementBatchCreate(BaseModel):
     items: list[BatchMedicineItem] = Field(..., min_length=1, max_length=50)
 
 
+class TransactionBatchCreate(BaseModel):
+    rep_id: int
+    doctor_id: int
+    date: date
+    items: list[BatchMedicineItem] = Field(..., min_length=1, max_length=50)
+
+
 class DeliveryOut(BaseModel):
     id: int
     code: str

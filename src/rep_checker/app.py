@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -56,6 +57,7 @@ from rep_checker.schemas import (
     RepresentativeCreate,
     RepresentativeOut,
     RequirementBatchCreate,
+    TransactionBatchCreate,
     UserCreate,
     UserOut,
 )
@@ -410,6 +412,18 @@ def create_app(
             delivery_date=payload.date,
         )
 
+    @app.post("/api/transactions/batch", response_model=list[DeliveryOut], status_code=201)
+    def create_transactions_batch(
+        payload: TransactionBatchCreate,
+        _manager: dict[str, Any] = Depends(require_manager),
+    ) -> list[dict[str, Any]]:
+        return db.create_transactions_batch(
+            rep_id=payload.rep_id,
+            doctor_id=payload.doctor_id,
+            delivery_date=payload.date,
+            items=[(item.medicine_id, item.sample_count) for item in payload.items],
+        )
+
     @app.delete("/api/transactions/{transaction_id}", status_code=204)
     def delete_transaction(
         transaction_id: int,
@@ -542,6 +556,90 @@ def create_app(
                 raise
 
         return await run_in_threadpool(_persist_claim)
+
+    @app.post("/api/rep/claims/batch", response_model=list[ClaimOut], status_code=201)
+    async def rep_submit_claims_batch(
+        items_json: str = Form(...),
+        delivery_date: str = Form(...),
+        notes: str = Form(default=""),
+        latitude: float | None = Form(default=None),
+        longitude: float | None = Form(default=None),
+        location_accuracy_m: float | None = Form(default=None),
+        proof: UploadFile = File(...),
+        rep_user: dict[str, Any] = Depends(require_rep),
+    ) -> list[dict[str, Any]]:
+        try:
+            raw_items = json.loads(items_json)
+        except json.JSONDecodeError as exc:
+            raise ValidationError("Invalid items_json payload.") from exc
+        if not isinstance(raw_items, list) or not raw_items or len(raw_items) > 50:
+            raise ValidationError("Visit submission must include between 1 and 50 medicines.")
+
+        parsed_items: list[tuple[int, int]] = []
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                raise ValidationError("Each visit item must be an object.")
+            raw_req = entry.get("requirement_id")
+            raw_cnt = entry.get("sample_count")
+            if (
+                isinstance(raw_req, bool)
+                or not isinstance(raw_req, int)
+                or isinstance(raw_cnt, bool)
+                or not isinstance(raw_cnt, int)
+            ):
+                raise ValidationError(
+                    "Each visit item requires integer requirement_id and sample_count."
+                )
+            parsed_items.append((raw_req, raw_cnt))
+
+        content_type = (proof.content_type or "").lower()
+        if content_type not in ALLOWED_PROOF_TYPES:
+            raise ValidationError("Proof file must be a JPG, PNG, WEBP image, or PDF document.")
+
+        chunks: list[bytes] = []
+        total_bytes = 0
+        while True:
+            chunk = await proof.read(64 * 1024)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > settings.max_upload_bytes:
+                raise ValidationError("Proof file exceeds the 5 MB size limit.")
+            chunks.append(chunk)
+        data = b"".join(chunks)
+
+        if not data:
+            raise ValidationError("Uploaded proof file is empty.")
+        if not verify_file_signature(data, content_type):
+            raise ValidationError(
+                "Uploaded file contents do not match its declared image/PDF format."
+            )
+
+        ext = ALLOWED_PROOF_TYPES[content_type]
+        stored_name = f"{uuid.uuid4().hex}{ext}"
+        safe_original_name = Path(proof.filename or f"proof{ext}").name[:180] or f"proof{ext}"
+        dest = resolved_upload_dir / stored_name
+
+        def _persist_batch() -> list[dict[str, Any]]:
+            dest.write_bytes(data)
+            try:
+                return db.create_claims_batch(
+                    items=parsed_items,
+                    rep_id=rep_user["rep_id"],
+                    delivery_date=delivery_date,
+                    notes=notes,
+                    proof_filename=stored_name,
+                    proof_original_name=safe_original_name,
+                    proof_content_type=content_type,
+                    latitude=latitude,
+                    longitude=longitude,
+                    location_accuracy_m=location_accuracy_m,
+                )
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
+
+        return await run_in_threadpool(_persist_batch)
 
     # --- Claims Review (Manager) & Proof Access (Manager or owning Rep) ---
 
