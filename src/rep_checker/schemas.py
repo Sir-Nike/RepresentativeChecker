@@ -1,0 +1,145 @@
+"""Pydantic schemas for FastAPI request and response payloads."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    role: Literal["manager", "rep"]
+    rep_id: int | None = None
+    rep_name: str | None = None
+
+
+class UserCreate(BaseModel):
+    username: str = Field(..., min_length=1, max_length=80)
+    password: str = Field(..., min_length=4, max_length=128)
+    role: Literal["manager", "rep"]
+    rep_id: int | None = None
+
+
+class LoginResponse(BaseModel):
+    token: str
+    user: UserOut
+
+
+class LocationCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+
+
+class LocationOut(BaseModel):
+    id: int
+    code: str
+    name: str
+
+
+class MedicineCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+
+
+class MedicineOut(BaseModel):
+    id: int
+    code: str
+    name: str
+
+
+class DoctorCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    location_id: int
+
+
+class DoctorOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    location_id: int
+    location_name: str
+
+
+class RepresentativeCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    location_id: int
+    username: str | None = Field(default=None, max_length=80)
+    password: str | None = Field(default=None, max_length=128)
+
+
+class RepresentativeOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    location_id: int
+    location_name: str
+    username: str | None = None
+
+
+class DeliveryCreate(BaseModel):
+    rep_id: int
+    doctor_id: int
+    medicine_id: int
+    sample_count: int = Field(..., ge=0)
+    date: date
+
+
+class DeliveryOut(BaseModel):
+    id: int
+    code: str
+    rep_id: int
+    rep_name: str
+    doctor_id: int
+    doctor_name: str
+    medicine_id: int
+    medicine_name: str
+    sample_count: int
+    location_id: int
+    location_name: str
+    date: str
+
+
+class RepRequirementOut(DeliveryOut):
+    claim_status: Literal["unclaimed", "pending", "approved", "rejected"]
+    latest_claim_id: int | None = None
+    latest_review_notes: str = ""
+
+
+class ClaimOut(BaseModel):
+    id: int
+    code: str
+    requirement_id: int
+    requirement_code: str
+    rep_id: int
+    rep_name: str
+    doctor_id: int
+    doctor_name: str
+    medicine_id: int
+    medicine_name: str
+    location_name: str
+    required_sample_count: int
+    required_date: str
+    sample_count: int
+    delivery_date: str
+    notes: str
+    proof_original_name: str
+    proof_content_type: str
+    proof_url: str
+    status: Literal["pending", "approved", "rejected"]
+    review_notes: str
+    reviewed_by_username: str | None = None
+    reviewed_at: str | None = None
+    transaction_id: int | None = None
+    transaction_code: str | None = None
+    created_at: str
+
+
+class ClaimReviewRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+    review_notes: str = Field(default="", max_length=500)
