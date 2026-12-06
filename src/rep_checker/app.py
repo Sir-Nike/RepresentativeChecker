@@ -117,13 +117,14 @@ def create_app(
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(self)"
         if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
-            response.headers["Content-Security-Policy"] = (
+            response.headers.setdefault(
+                "Content-Security-Policy",
                 "default-src 'self'; "
                 "img-src 'self' blob: data:; "
                 "style-src 'self' 'unsafe-inline'; "
                 "script-src 'self'; "
                 "frame-ancestors 'none'; "
-                "base-uri 'self'"
+                "base-uri 'self'",
             )
         if settings.secure_cookies:
             response.headers["Strict-Transport-Security"] = (

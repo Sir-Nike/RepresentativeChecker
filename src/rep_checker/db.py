@@ -582,7 +582,10 @@ class Database:
                 (cleaned_user,),
             ).fetchone()
             if legacy is not None:
-                con.execute("UPDATE users SET role = 'admin' WHERE id = ?", (legacy["id"],))
+                con.execute(
+                    "UPDATE users SET role = 'admin', rep_id = NULL WHERE id = ?",
+                    (legacy["id"],),
+                )
                 return
             if con.is_postgres:
                 con.execute(
