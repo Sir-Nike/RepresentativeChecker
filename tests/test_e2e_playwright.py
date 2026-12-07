@@ -38,7 +38,7 @@ def live_server_url(tmp_path: Path):
         {
             "DATABASE_URL": str(db_path),
             "UPLOAD_DIR": str(upload_dir),
-            "ADMIN_EMAIL": "admin@repchecker.local",
+            "ADMIN_EMAIL": "shreenikethchess@gmail.com",
             "ADMIN_PASSWORD": "N3w!rim3d",
             "SECURE_COOKIES": "false",
         }
@@ -93,7 +93,7 @@ def _sign_in(page, base_url: str, email: str, password: str) -> None:
 
 
 def _sign_in_as_admin(page, base_url: str) -> None:
-    _sign_in(page, base_url, "admin@repchecker.local", "N3w!rim3d")
+    _sign_in(page, base_url, "shreenikethchess@gmail.com", "N3w!rim3d")
 
 
 def test_e2e_login_admin_workflow_and_bug_report(live_server_url: str) -> None:
@@ -214,7 +214,7 @@ def test_e2e_server_down_banner_and_recovery(live_server_url: str) -> None:
 
 def test_secure_cookies_and_hsts_headers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SECURE_COOKIES", "true")
-    monkeypatch.setenv("ADMIN_EMAIL", "admin@repchecker.local")
+    monkeypatch.setenv("ADMIN_EMAIL", "shreenikethchess@gmail.com")
     monkeypatch.setenv("ADMIN_PASSWORD", "N3w!rim3d")
 
     app = create_app(db_path=tmp_path / "https_test.db", upload_dir=tmp_path / "uploads")
@@ -226,7 +226,7 @@ def test_secure_cookies_and_hsts_headers(tmp_path: Path, monkeypatch: pytest.Mon
 
     login = client.post(
         "/api/auth/login",
-        json={"email": "admin@repchecker.local", "password": "N3w!rim3d"},
+        json={"email": "shreenikethchess@gmail.com", "password": "N3w!rim3d"},
     )
     assert login.status_code == 200
     set_cookie = login.headers.get("set-cookie", "")
@@ -255,7 +255,7 @@ def test_e2e_change_password_modal(live_server_url: str) -> None:
             page.click("#logout-btn")
             page.wait_for_selector("#view-login:not(.hidden)")
 
-            _sign_in(page, live_server_url, "admin@repchecker.local", "UpdatedPass!2026")
+            _sign_in(page, live_server_url, "shreenikethchess@gmail.com", "UpdatedPass!2026")
             assert page.locator("#view-app").is_visible()
         finally:
             context.close()

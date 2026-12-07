@@ -18,6 +18,6 @@ services:
       - key: DB_POOL_MAX
         value: "5"
       - key: ADMIN_EMAIL
-        value: admin@repchecker.local
+        value: shreenikethchess@gmail.com
       - key: ADMIN_PASSWORD
         value: N3w!rim3d

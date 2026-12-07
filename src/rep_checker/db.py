@@ -687,8 +687,12 @@ class Database:
                 f"SELECT id, email FROM users WHERE role = 'admin' LIMIT 1{con.for_update()}"
             ).fetchone()
             if row is not None:
-                # Upgrade legacy non-email default admin (e.g. 'admin' -> 'admin@repchecker.local')
-                if "@" not in (row["email"] or ""):
+                current_email = (row["email"] or "").lower()
+                # Upgrade legacy non-email or placeholder default admin to configured admin email
+                if "@" not in current_email or (
+                    current_email == "admin@repchecker.local"
+                    and cleaned_email != "admin@repchecker.local"
+                ):
                     collision = con.execute(
                         "SELECT id FROM users WHERE lower(email) = ? AND id != ?",
                         (cleaned_email, row["id"]),

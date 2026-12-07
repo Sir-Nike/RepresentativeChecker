@@ -24,7 +24,7 @@ class Settings:
     workers: int = 1
     db_pool_min: int = 2
     db_pool_max: int = 20
-    admin_email: str = "admin@repchecker.local"
+    admin_email: str = "shreenikethchess@gmail.com"
     admin_password: str = "N3w!rim3d"
     session_ttl_hours: int = 24
     max_upload_bytes: int = 5 * 1024 * 1024
@@ -50,7 +50,7 @@ class Settings:
         admin_email = (
             os.getenv("ADMIN_EMAIL")
             or os.getenv("ADMIN_USERNAME")
-            or "admin@repchecker.local"
+            or "shreenikethchess@gmail.com"
         )
         if "@" not in admin_email:
             admin_email = f"{admin_email.strip()}@repchecker.local"

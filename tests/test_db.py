@@ -161,9 +161,9 @@ def test_postgres_adapter_and_config(monkeypatch, tmp_path):
     raw.commit()
     raw.close()
     migrated_db = Database(legacy_path)
-    migrated_db.ensure_default_admin("admin@repchecker.local", "N3w!rim3d")
-    migrated_user = migrated_db.authenticate_user("admin@repchecker.local", "N3w!rim3d")
-    assert migrated_user["email"] == "admin@repchecker.local"
+    migrated_db.ensure_default_admin("shreenikethchess@gmail.com", "N3w!rim3d")
+    migrated_user = migrated_db.authenticate_user("shreenikethchess@gmail.com", "N3w!rim3d")
+    assert migrated_user["email"] == "shreenikethchess@gmail.com"
     migrated_db.close()
 
     # Postgres legacy column rename path emits expected RENAME COLUMN DDL
@@ -221,7 +221,7 @@ def test_seed_demo_data_idempotent(tmp_path, monkeypatch):
     upload_dir = tmp_path / "seed_uploads"
     monkeypatch.setenv("DATABASE_URL", str(db_path))
     monkeypatch.setenv("UPLOAD_DIR", str(upload_dir))
-    monkeypatch.setenv("ADMIN_EMAIL", "admin@repchecker.local")
+    monkeypatch.setenv("ADMIN_EMAIL", "shreenikethchess@gmail.com")
     monkeypatch.setenv("ADMIN_PASSWORD", "N3w!rim3d")
 
     seed_demo_data()

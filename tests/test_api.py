@@ -23,7 +23,7 @@ def test_full_manager_and_rep_verification_workflow(tmp_path):
     assert client.get("/api/locations").status_code == 401
 
     # Sign in as default admin
-    mgr_headers = _login(client, "admin@repchecker.local", "N3w!rim3d")
+    mgr_headers = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
 
     loc = client.post("/api/locations", json={"name": "Central"}, headers=mgr_headers).json()
     med = client.post("/api/medicines", json={"name": "Aspirin"}, headers=mgr_headers).json()
@@ -181,7 +181,7 @@ def test_security_hardening(tmp_path):
 
     # Session tokens are stored hashed (SHA3-256), never in plaintext
     login_res = client.post(
-        "/api/auth/login", json={"email": "admin@repchecker.local", "password": "N3w!rim3d"}
+        "/api/auth/login", json={"email": "shreenikethchess@gmail.com", "password": "N3w!rim3d"}
     )
     raw_token = login_res.json()["token"]
     with app.state.db.connect() as con:
@@ -250,7 +250,7 @@ def test_device_geolocation_verification(tmp_path):
     home = client.get("/")
     assert "geolocation=(self)" in home.headers["permissions-policy"]
 
-    mgr_headers = _login(client, "admin@repchecker.local", "N3w!rim3d")
+    mgr_headers = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
 
     # City location with center coordinates (Bengaluru)
     loc = client.post(
@@ -463,7 +463,7 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
 
     # Default admin account has role='admin'
     admin_login = client.post(
-        "/api/auth/login", json={"email": "admin@repchecker.local", "password": "N3w!rim3d"}
+        "/api/auth/login", json={"email": "shreenikethchess@gmail.com", "password": "N3w!rim3d"}
     )
     assert admin_login.status_code == 200
     assert admin_login.json()["user"]["role"] == "admin"
@@ -647,7 +647,7 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
 def test_bug_report_submission_and_admin_inbox(tmp_path):
     app = create_app(db_path=tmp_path / "bug_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app)
-    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
 
     loc = client.post("/api/locations", json={"name": "Kochi"}, headers=admin_hdr).json()
     client.post(
@@ -725,7 +725,7 @@ def test_multi_medicine_visit_claims_and_batch_transactions(tmp_path):
 
     app = create_app(db_path=tmp_path / "visit_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app)
-    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
 
     loc = client.post(
         "/api/locations",
@@ -922,7 +922,7 @@ def test_db_backed_upload_storage_end_to_end(tmp_path, monkeypatch):
     app = create_app(db_path=tmp_path / "db_uploads.db", upload_dir=upload_dir)
     client = TestClient(app)
 
-    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
     loc = client.post("/api/locations", json={"name": "Surat"}, headers=admin_hdr).json()
     doc = client.post(
         "/api/doctors", json={"name": "Patel", "location_id": loc["id"]}, headers=admin_hdr
@@ -1002,7 +1002,7 @@ def test_change_password_all_three_roles_and_email_validation(tmp_path):
     client = TestClient(app)
 
     # Admin signs in with updated default password N3w!rim3d
-    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
 
     # Invalid email format is rejected with 400
     bad_user = client.post(
@@ -1032,7 +1032,7 @@ def test_change_password_all_three_roles_and_email_validation(tmp_path):
 
     # All three roles can change their password; other sessions are revoked while active stays valid
     for email, old_pw, new_pw in [
-        ("admin@repchecker.local", "N3w!rim3d", "AdminUpdated!9"),
+        ("shreenikethchess@gmail.com", "N3w!rim3d", "AdminUpdated!9"),
         ("mgr@example.com", "mgr-old-pw", "MgrUpdated!9"),
         ("dev@example.com", "rep-old-pw", "RepUpdated!9"),
     ]:
