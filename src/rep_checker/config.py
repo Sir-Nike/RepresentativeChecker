@@ -29,6 +29,7 @@ class Settings:
     session_ttl_hours: int = 24
     max_upload_bytes: int = 5 * 1024 * 1024
     secure_cookies: bool = False
+    forwarded_allow_ips: str = "127.0.0.1"
 
     @property
     def is_postgres(self) -> bool:
@@ -57,6 +58,7 @@ class Settings:
         admin_password = os.getenv("ADMIN_PASSWORD", "Hello123!")
         session_ttl_hours = int(os.getenv("SESSION_TTL_HOURS", "24"))
         secure_cookies = _env_bool("SECURE_COOKIES", default=False)
+        forwarded_allow_ips = os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1").strip() or "127.0.0.1"
         return cls(
             database_url=raw_url,
             upload_dir=Path(raw_upload),
@@ -70,4 +72,5 @@ class Settings:
             admin_password=admin_password,
             session_ttl_hours=session_ttl_hours,
             secure_cookies=secure_cookies,
+            forwarded_allow_ips=forwarded_allow_ips,
         )

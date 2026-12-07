@@ -79,6 +79,16 @@ def _clean_email(value: str, field_name: str = "Email") -> str:
     return cleaned
 
 
+MAX_SAMPLE_COUNT = 1_000_000
+
+
+def _validate_sample_count(value: int) -> None:
+    if value < 0:
+        raise ValidationError("Sample count cannot be negative.")
+    if value > MAX_SAMPLE_COUNT:
+        raise ValidationError(f"Sample count cannot exceed {MAX_SAMPLE_COUNT}.")
+
+
 def _validate_password(password: str, field_name: str = "Password") -> None:
     if len(password) < 4:
         raise ValidationError(f"{field_name} must be at least 4 characters.")
@@ -215,12 +225,12 @@ class Database:
             timeout=30.0,
             isolation_level=None if immediate else "",
         )
-        raw_con.row_factory = sqlite3.Row
-        raw_con.execute("PRAGMA foreign_keys = ON;")
-        raw_con.execute("PRAGMA busy_timeout = 30000;")
-        if immediate:
-            raw_con.execute("BEGIN IMMEDIATE;")
         try:
+            raw_con.row_factory = sqlite3.Row
+            raw_con.execute("PRAGMA foreign_keys = ON;")
+            raw_con.execute("PRAGMA busy_timeout = 30000;")
+            if immediate:
+                raw_con.execute("BEGIN IMMEDIATE;")
             yield _CompatConnection(raw_con, is_postgres=False)
             if immediate:
                 raw_con.execute("COMMIT;")
@@ -349,6 +359,33 @@ class Database:
 
     # --- Distributed Login Rate Limiting ---
 
+    def check_login_rate_limits(
+        self,
+        bucket_limits: Sequence[tuple[str, int]],
+        *,
+        window_seconds: float = 300.0,
+    ) -> bool:
+        """Return True if any (bucket_key, max_attempts) pair is exceeded in one transaction."""
+        if not bucket_limits:
+            return False
+        cutoff = _utc_now().timestamp() - window_seconds
+        keys = [bucket for bucket, _limit in bucket_limits]
+        placeholders = ", ".join("?" for _ in keys)
+        with self.connect() as con:
+            # Globally prune expired rows so unauthenticated noise cannot bloat login_attempts
+            con.execute("DELETE FROM login_attempts WHERE attempted_at < ?", (cutoff,))
+            rows = con.execute(
+                f"""
+                SELECT bucket_key, COUNT(*) AS cnt
+                FROM login_attempts
+                WHERE bucket_key IN ({placeholders}) AND attempted_at >= ?
+                GROUP BY bucket_key
+                """,
+                (*keys, cutoff),
+            ).fetchall()
+        counts = {row["bucket_key"]: int(row["cnt"]) for row in rows}
+        return any(counts.get(bucket, 0) >= max_attempts for bucket, max_attempts in bucket_limits)
+
     def check_login_rate_limit(
         self,
         bucket_key: str,
@@ -357,28 +394,33 @@ class Database:
         max_attempts: int = 10,
     ) -> bool:
         """Return True if the bucket has reached or exceeded max_attempts within window_seconds."""
-        cutoff = _utc_now().timestamp() - window_seconds
+        return self.check_login_rate_limits(
+            [(bucket_key, max_attempts)], window_seconds=window_seconds
+        )
+
+    def record_login_failures(self, bucket_keys: Sequence[str]) -> None:
+        if not bucket_keys:
+            return
+        now_ts = _utc_now().timestamp()
         with self.connect() as con:
-            con.execute(
-                "DELETE FROM login_attempts WHERE bucket_key = ? AND attempted_at < ?",
-                (bucket_key, cutoff),
-            )
-            row = con.execute(
-                "SELECT COUNT(*) AS cnt FROM login_attempts WHERE bucket_key = ? AND attempted_at >= ?",
-                (bucket_key, cutoff),
-            ).fetchone()
-        return int(row["cnt"]) >= max_attempts
+            for key in bucket_keys:
+                con.execute(
+                    "INSERT INTO login_attempts (bucket_key, attempted_at) VALUES (?, ?)",
+                    (key, now_ts),
+                )
 
     def record_login_failure(self, bucket_key: str) -> None:
+        self.record_login_failures((bucket_key,))
+
+    def clear_login_failures(self, *bucket_keys: str) -> None:
+        if not bucket_keys:
+            return
+        placeholders = ", ".join("?" for _ in bucket_keys)
         with self.connect() as con:
             con.execute(
-                "INSERT INTO login_attempts (bucket_key, attempted_at) VALUES (?, ?)",
-                (bucket_key, _utc_now().timestamp()),
+                f"DELETE FROM login_attempts WHERE bucket_key IN ({placeholders})",
+                tuple(bucket_keys),
             )
-
-    def clear_login_failures(self, bucket_key: str) -> None:
-        with self.connect() as con:
-            con.execute("DELETE FROM login_attempts WHERE bucket_key = ?", (bucket_key,))
 
     # --- Users & Sessions ---
 
@@ -460,6 +502,7 @@ class Database:
         if role in ("admin", "manager") and rep_id is not None:
             raise ValidationError("Admin or manager account cannot be linked to a representative.")
 
+        pw_hash = hash_password(password)
         with self.connect() as con:
             rep_name = None
             if rep_id is not None:
@@ -475,7 +518,7 @@ class Database:
                     INSERT INTO users (email, password_hash, role, rep_id, created_at)
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (cleaned_email, hash_password(password), role, rep_id, _utc_iso()),
+                    (cleaned_email, pw_hash, role, rep_id, _utc_iso()),
                 )
             except _INTEGRITY_ERRORS as exc:
                 raise ConflictError(
@@ -553,18 +596,32 @@ class Database:
         keep_session_token: str | None = None,
     ) -> None:
         _validate_password(new_password, "New password")
-        with self.connect(immediate=True) as con:
+        with self.connect() as con:
             row = con.execute(
+                "SELECT id, password_hash FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            raise NotFoundError(f"User {user_id} not found.")
+        # Verify and hash outside write transactions so scrypt doesn't hold DB locks
+        if not verify_password(current_password, row["password_hash"]):
+            raise AuthError("Current password is incorrect.")
+        new_hash = hash_password(new_password)
+
+        with self.connect(immediate=True) as con:
+            locked = con.execute(
                 f"SELECT id, password_hash FROM users WHERE id = ?{con.for_update()}",
                 (user_id,),
             ).fetchone()
-            if row is None:
+            if locked is None:
                 raise NotFoundError(f"User {user_id} not found.")
-            if not verify_password(current_password, row["password_hash"]):
+            if locked["password_hash"] != row["password_hash"] and not verify_password(
+                current_password, locked["password_hash"]
+            ):
                 raise AuthError("Current password is incorrect.")
             con.execute(
                 "UPDATE users SET password_hash = ? WHERE id = ?",
-                (hash_password(new_password), user_id),
+                (new_hash, user_id),
             )
             if keep_session_token:
                 keep_hash = hash_session_token(keep_session_token)
@@ -577,6 +634,7 @@ class Database:
 
     def admin_reset_password(self, user_id: int, new_password: str) -> None:
         _validate_password(new_password, "New password")
+        new_hash = hash_password(new_password)
         with self.connect(immediate=True) as con:
             row = con.execute(
                 f"SELECT id FROM users WHERE id = ?{con.for_update()}",
@@ -586,7 +644,7 @@ class Database:
                 raise NotFoundError(f"User {user_id} not found.")
             con.execute(
                 "UPDATE users SET password_hash = ? WHERE id = ?",
-                (hash_password(new_password), user_id),
+                (new_hash, user_id),
             )
             con.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
@@ -858,6 +916,7 @@ class Database:
                 )
             cleaned_email = _clean_email(email, "Email")
             _validate_password(password)
+        pw_hash = hash_password(password) if (cleaned_email and password) else None
 
         with self.connect() as con:
             loc = con.execute(
@@ -870,13 +929,13 @@ class Database:
                     "INSERT INTO representatives (name, location_id) VALUES (?, ?)",
                     (cleaned, location_id),
                 )
-                if cleaned_email and password:
+                if cleaned_email and pw_hash:
                     con.execute(
                         """
                         INSERT INTO users (email, password_hash, role, rep_id, created_at)
                         VALUES (?, ?, 'rep', ?, ?)
                         """,
-                        (cleaned_email, hash_password(password), rep_id, _utc_iso()),
+                        (cleaned_email, pw_hash, rep_id, _utc_iso()),
                     )
             except _INTEGRITY_ERRORS as exc:
                 raise ConflictError(
@@ -913,8 +972,7 @@ class Database:
         sample_count: int,
         entry_date: str | date,
     ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], int, str, str]:
-        if sample_count < 0:
-            raise ValidationError("Sample count cannot be negative.")
+        _validate_sample_count(sample_count)
         iso_date = _validate_iso_date(entry_date)
 
         rep = con.execute(
@@ -955,8 +1013,9 @@ class Database:
             iso_date,
         )
 
-    def _list_deliveries(
+    def _query_deliveries(
         self,
+        con: _CompatConnection,
         table: str,
         date_column: str,
         prefix: str,
@@ -999,8 +1058,7 @@ class Database:
         params = tuple(params_list)
         query += f" ORDER BY e.{date_column} DESC, e.id DESC"
 
-        with self.connect() as con:
-            rows = con.execute(query, params).fetchall()
+        rows = con.execute(query, params).fetchall()
         return [
             {
                 "id": r["id"],
@@ -1018,6 +1076,119 @@ class Database:
             }
             for r in rows
         ]
+
+    def _list_deliveries(
+        self,
+        table: str,
+        date_column: str,
+        prefix: str,
+        rep_id: int | None = None,
+        date_from: str | date | None = None,
+        date_to: str | date | None = None,
+    ) -> list[dict[str, Any]]:
+        with self.connect() as con:
+            return self._query_deliveries(
+                con,
+                table,
+                date_column,
+                prefix,
+                rep_id=rep_id,
+                date_from=date_from,
+                date_to=date_to,
+            )
+
+    def get_rep_report_inputs(
+        self,
+        rep_id: int,
+        date_from: str | date | None = None,
+        date_to: str | date | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+        """Fetch rep metadata, requirements, and transactions in one DB snapshot."""
+        with self.connect() as con:
+            row = con.execute(
+                """
+                SELECT r.id, r.name, r.location_id, l.name AS location_name, u.email
+                FROM representatives r
+                JOIN locations l ON r.location_id = l.id
+                LEFT JOIN users u ON u.rep_id = r.id
+                WHERE r.id = ?
+                """,
+                (rep_id,),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(f"Representative {rep_id} not found.")
+            rep = {
+                "id": row["id"],
+                "code": format_code("REP", row["id"]),
+                "name": row["name"],
+                "location_id": row["location_id"],
+                "location_name": row["location_name"],
+                "email": row["email"],
+            }
+            reqs = self._query_deliveries(
+                con,
+                "requirements",
+                "required_date",
+                "REQ",
+                rep_id=rep_id,
+                date_from=date_from,
+                date_to=date_to,
+            )
+            tras = self._query_deliveries(
+                con,
+                "transactions",
+                "delivery_date",
+                "TRA",
+                rep_id=rep_id,
+                date_from=date_from,
+                date_to=date_to,
+            )
+        return rep, reqs, tras
+
+    def list_all_report_inputs(
+        self,
+        date_from: str | date | None = None,
+        date_to: str | date | None = None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        """Fetch all reps, requirements, and transactions in one DB snapshot."""
+        with self.connect() as con:
+            rep_rows = con.execute(
+                """
+                SELECT r.id, r.name, r.location_id, l.name AS location_name, u.email
+                FROM representatives r
+                JOIN locations l ON r.location_id = l.id
+                LEFT JOIN users u ON u.rep_id = r.id
+                ORDER BY r.id
+                """
+            ).fetchall()
+            reps = [
+                {
+                    "id": r["id"],
+                    "code": format_code("REP", r["id"]),
+                    "name": r["name"],
+                    "location_id": r["location_id"],
+                    "location_name": r["location_name"],
+                    "email": r["email"],
+                }
+                for r in rep_rows
+            ]
+            reqs = self._query_deliveries(
+                con,
+                "requirements",
+                "required_date",
+                "REQ",
+                date_from=date_from,
+                date_to=date_to,
+            )
+            tras = self._query_deliveries(
+                con,
+                "transactions",
+                "delivery_date",
+                "TRA",
+                date_from=date_from,
+                date_to=date_to,
+            )
+        return reps, reqs, tras
 
     def _create_delivery(
         self,
@@ -1106,8 +1277,7 @@ class Database:
         iso_date = _validate_iso_date(delivery_date)
         seen_meds: set[int] = set()
         for med_id, count in items:
-            if count < 0:
-                raise ValidationError("Sample count cannot be negative.")
+            _validate_sample_count(count)
             if med_id in seen_meds:
                 raise ValidationError("Duplicate medicine selected in the same visit.")
             seen_meds.add(med_id)
@@ -1293,8 +1463,7 @@ class Database:
         iso_date = _validate_iso_date(required_date)
         seen_meds: set[int] = set()
         for med_id, count in items:
-            if count < 0:
-                raise ValidationError("Sample count cannot be negative.")
+            _validate_sample_count(count)
             if med_id in seen_meds:
                 raise ValidationError("Duplicate medicine selected in the same visit.")
             seen_meds.add(med_id)
@@ -1551,8 +1720,7 @@ class Database:
 
         seen_reqs: set[int] = set()
         for req_id, count in items:
-            if count < 0:
-                raise ValidationError("Sample count cannot be negative.")
+            _validate_sample_count(count)
             if req_id in seen_reqs:
                 raise ValidationError("Duplicate requirement in visit submission.")
             seen_reqs.add(req_id)

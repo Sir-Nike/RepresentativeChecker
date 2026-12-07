@@ -447,14 +447,29 @@ def test_pwa_manifest_and_service_worker(tmp_path):
 
     manifest = client.get("/manifest.webmanifest")
     assert manifest.status_code == 200
-    assert manifest.json()["display"] == "standalone"
+    data = manifest.json()
+    assert data["display"] == "standalone"
+    assert data["display_override"] == ["standalone"]
+    assert data["prefer_related_applications"] is False
+    assert data["launch_handler"] == {"client_mode": "focus-existing"}
+    assert all(icon["purpose"] in ("any", "maskable") for icon in data["icons"])
+    assert any(icon["purpose"] == "maskable" for icon in data["icons"])
+    assert {s["form_factor"] for s in data["screenshots"]} == {"wide", "narrow"}
 
     sw = client.get("/sw.js")
     assert sw.status_code == 200
     assert "Service-Worker-Allowed" in sw.headers
 
-    for icon in ("/static/icon.svg", "/static/icon-192.png", "/static/icon-512.png"):
-        assert client.get(icon).status_code == 200
+    for asset in (
+        "/static/icon.svg",
+        "/static/icon-192.png",
+        "/static/icon-512.png",
+        "/static/icon-maskable-192.png",
+        "/static/icon-maskable-512.png",
+        "/static/screenshot-desktop.png",
+        "/static/screenshot-mobile.png",
+    ):
+        assert client.get(asset).status_code == 200
 
 
 def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
@@ -922,7 +937,7 @@ def test_health_and_offline_warning_assets(tmp_path):
 
     sw_resp = client.get("/sw.js")
     assert sw_resp.status_code == 200
-    assert "repchecker-shell-v8" in sw_resp.text
+    assert "repchecker-shell-v9" in sw_resp.text
     assert "/static/offline_queue.js" in sw_resp.text
     assert 'url.pathname.startsWith("/api/")' in sw_resp.text
 

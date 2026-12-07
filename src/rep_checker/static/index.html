@@ -42,7 +42,7 @@
   </div>
 
   <!-- Login View -->
-  <main id="view-login" class="auth-shell hidden">
+  <section id="view-login" class="auth-shell hidden" aria-label="Sign in">
     <div class="auth-card">
       <div class="brand-lockup">
         <span class="brand-mark" aria-hidden="true">
@@ -67,7 +67,7 @@
           <div class="input-with-action">
             <input id="login-password" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required />
             <button type="button" id="toggle-password" class="icon-btn" aria-label="Show password" title="Toggle password visibility">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                 <circle cx="12" cy="12" r="3" />
               </svg>
@@ -78,11 +78,11 @@
       </form>
 
       <button type="button" id="login-install-btn" class="btn btn-secondary btn-block hidden" style="margin-top:12px">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span>Install RepChecker App</span>
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Install RepChecker Web App</span>
       </button>
     </div>
-  </main>
+  </section>
 
   <!-- Authenticated App Shell -->
   <div id="view-app" class="app-shell hidden">
@@ -103,76 +103,85 @@
 
         <!-- Manager Navigation -->
         <nav id="nav-manager" class="sidebar-nav hidden" aria-label="Manager Navigation">
-          <button class="nav-item active" data-scope="manager" data-tab="reviews">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
-            <span>Verification queue</span>
+          <button class="nav-item active" data-scope="manager" data-tab="reviews" aria-current="page">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
+            <span class="nav-label-full">Verification queue</span>
+            <span class="nav-label-short">Queue</span>
             <span id="pending-count-pill" class="nav-badge hidden">0</span>
           </button>
           <button class="nav-item" data-scope="manager" data-tab="reports">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            <span>Compliance audit</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span class="nav-label-full">Compliance audit</span>
+            <span class="nav-label-short">Audit</span>
           </button>
           <button class="nav-item" data-scope="manager" data-tab="requirements">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>Requirements</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span class="nav-label-full">Requirements</span>
+            <span class="nav-label-short">Reqs</span>
           </button>
           <button class="nav-item" data-scope="manager" data-tab="transactions">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-            <span>Verified transactions</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <span class="nav-label-full">Verified transactions</span>
+            <span class="nav-label-short">Logged</span>
           </button>
           <button id="nav-directory-btn" class="nav-item" data-scope="manager" data-tab="directory">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>Directory &amp; access</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="nav-label-full">Directory &amp; access</span>
+            <span class="nav-label-short">Directory</span>
           </button>
           <button id="nav-bugs-btn" class="nav-item" data-scope="manager" data-tab="bugs">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.88 1.88"/><path d="M14.12 3.88L16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
-            <span>Bug reports</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.88 1.88"/><path d="M14.12 3.88L16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
+            <span class="nav-label-full">Bug reports</span>
+            <span class="nav-label-short">Bugs</span>
             <span id="open-bugs-pill" class="nav-badge hidden">0</span>
           </button>
         </nav>
 
         <!-- Rep Navigation -->
         <nav id="nav-rep" class="sidebar-nav hidden" aria-label="Representative Navigation">
-          <button class="nav-item active" data-scope="rep" data-tab="my-requirements">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>My requirements</span>
+          <button class="nav-item active" data-scope="rep" data-tab="my-requirements" aria-current="page">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span class="nav-label-full">My requirements</span>
+            <span class="nav-label-short">Tasks</span>
           </button>
           <button class="nav-item" data-scope="rep" data-tab="my-claims">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>My submissions</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span class="nav-label-full">My submissions</span>
+            <span class="nav-label-short">Claims</span>
           </button>
           <button class="nav-item" data-scope="rep" data-tab="my-report">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            <span>My compliance</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span class="nav-label-full">My compliance</span>
+            <span class="nav-label-short">Audit</span>
           </button>
         </nav>
       </div>
 
       <div class="sidebar-footer">
         <button type="button" id="open-password-modal-btn" class="btn btn-secondary btn-sm" aria-label="Change password" title="Change password">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <span>Change password</span>
         </button>
         <button type="button" id="open-bug-modal-btn" class="btn btn-secondary btn-sm" aria-label="Report a bug" title="Report a bug">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
           <span>Report a bug</span>
         </button>
-        <button type="button" id="install-app-btn" class="btn btn-secondary btn-sm hidden" aria-label="Install app" title="Install app">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Install app</span>
+        <button type="button" id="install-app-btn" class="btn btn-secondary btn-sm hidden" aria-label="Install Web App" title="Install Web App">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Install Web App</span>
         </button>
         <a class="sidebar-link" href="/docs" target="_blank" rel="noopener">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           <span>OpenAPI Docs</span>
         </a>
         <div class="user-card">
-          <div class="user-avatar" id="user-avatar">A</div>
+          <div class="user-avatar" id="user-avatar" aria-hidden="true">U</div>
           <div class="user-meta">
-            <div class="user-name" id="user-name">shreenikethchess@gmail.com</div>
-            <div class="user-role" id="user-role">Manager</div>
+            <div class="user-name" id="user-name"></div>
+            <div class="user-role" id="user-role"></div>
           </div>
           <button id="logout-btn" class="icon-btn" title="Sign out" aria-label="Sign out">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
         </div>
       </div>
@@ -190,16 +199,16 @@
             </div>
             <div class="header-actions">
               <div class="segmented" id="claims-segmented" role="group" aria-label="Filter claims by status">
-                <button type="button" class="seg-btn active" data-status="pending">Pending</button>
-                <button type="button" class="seg-btn" data-status="approved">Approved</button>
-                <button type="button" class="seg-btn" data-status="rejected">Rejected</button>
-                <button type="button" class="seg-btn" data-status="">All</button>
+                <button type="button" class="seg-btn active" data-status="pending" aria-pressed="true">Pending</button>
+                <button type="button" class="seg-btn" data-status="approved" aria-pressed="false">Approved</button>
+                <button type="button" class="seg-btn" data-status="rejected" aria-pressed="false">Rejected</button>
+                <button type="button" class="seg-btn" data-status="" aria-pressed="false">All</button>
               </div>
               <button id="refresh-claims-btn" class="btn btn-secondary">Refresh</button>
             </div>
           </header>
           <div class="filter-bar">
-            <input type="search" id="search-claims" class="search-input" placeholder="Search by rep, doctor, city, medicine, or code..." />
+            <input type="search" id="search-claims" class="search-input" aria-label="Search verification queue" placeholder="Search by rep, doctor, city, medicine, or code..." />
             <select id="filter-claims-geo" class="select-compact" aria-label="Filter by GPS status">
               <option value="">All GPS statuses</option>
               <option value="out_of_range">GPS out of range</option>
@@ -219,9 +228,15 @@
               <p class="page-sub">Compare assigned requirements against verified deliveries per representative.</p>
             </div>
             <div class="header-actions">
-              <select id="report-rep-select" class="select-compact"></select>
-              <input type="date" id="report-date-from" class="date-input-compact" aria-label="Audit start date" title="From date" />
-              <input type="date" id="report-date-to" class="date-input-compact" aria-label="Audit end date" title="To date" />
+              <select id="report-rep-select" class="select-compact" aria-label="Representative for compliance audit"></select>
+              <label class="date-field">
+                <span class="date-field-label">From</span>
+                <input type="date" id="report-date-from" class="date-input-compact" aria-label="Audit start date" />
+              </label>
+              <label class="date-field">
+                <span class="date-field-label">To</span>
+                <input type="date" id="report-date-to" class="date-input-compact" aria-label="Audit end date" />
+              </label>
               <button type="button" id="clear-report-dates-btn" class="btn btn-secondary btn-sm">Clear</button>
               <button type="button" id="export-report-csv-btn" class="btn btn-secondary">Download CSV</button>
               <button id="refresh-report-btn" class="btn btn-secondary">Refresh</button>
@@ -263,7 +278,7 @@
 
               <div class="field">
                 <div class="inline-form" style="justify-content:space-between">
-                  <label>Medicines to show during this visit</label>
+                  <span class="field-heading">Medicines to show during this visit</span>
                   <button type="button" id="add-req-med-row" class="btn btn-secondary btn-sm">+ Add medicine</button>
                 </div>
                 <div class="med-rows-header" aria-hidden="true">
@@ -283,10 +298,10 @@
           <div class="surface-card">
             <div class="table-toolbar">
               <h2 class="card-title">Assigned Requirements <span class="count-muted" id="req-total-count">0</span></h2>
-              <input type="search" id="search-requirements" class="search-input" placeholder="Filter by rep, doctor, medicine..." />
+              <input type="search" id="search-requirements" class="search-input" aria-label="Filter assigned requirements" placeholder="Filter by rep, doctor, medicine..." />
             </div>
             <div class="table-wrap">
-              <table>
+              <table class="responsive-table">
                 <thead>
                   <tr>
                     <th>Code</th>
@@ -338,7 +353,7 @@
 
               <div class="field">
                 <div class="inline-form" style="justify-content:space-between">
-                  <label>Medicines delivered during this visit</label>
+                  <span class="field-heading">Medicines delivered during this visit</span>
                   <button type="button" id="add-tra-med-row" class="btn btn-secondary btn-sm">+ Add medicine</button>
                 </div>
                 <div class="med-rows-header" aria-hidden="true">
@@ -358,10 +373,10 @@
           <div class="surface-card">
             <div class="table-toolbar">
               <h2 class="card-title">Verified transactions <span class="count-muted" id="tra-total-count">0</span></h2>
-              <input type="search" id="search-transactions" class="search-input" placeholder="Filter by rep, doctor, medicine..." />
+              <input type="search" id="search-transactions" class="search-input" aria-label="Filter verified transactions" placeholder="Filter by rep, doctor, medicine..." />
             </div>
             <div class="table-wrap">
-              <table>
+              <table class="responsive-table">
                 <thead>
                   <tr>
                     <th>Code</th>
@@ -388,7 +403,7 @@
               <p class="page-sub">Manage territories, medicines, doctors, representatives, and login accounts.</p>
             </div>
             <div class="header-actions">
-              <input type="search" id="search-directory" class="search-input" placeholder="Filter directory..." />
+              <input type="search" id="search-directory" class="search-input" aria-label="Filter directory items" placeholder="Filter directory..." />
             </div>
           </header>
 
@@ -396,13 +411,13 @@
             <div class="surface-card">
               <h2 class="card-title">Territories <span class="count-muted" id="loc-count">0</span></h2>
               <form id="form-location" class="form-stack compact-stack">
-                <input type="text" name="name" placeholder="Add city / territory (e.g. Chennai)" required />
+                <input type="text" name="name" aria-label="Territory city name" placeholder="Add city / territory (e.g. Chennai)" required />
                 <div class="two-col">
-                  <input type="number" step="any" name="latitude" placeholder="Latitude (optional)" />
-                  <input type="number" step="any" name="longitude" placeholder="Longitude (optional)" />
+                  <input type="number" step="any" name="latitude" aria-label="Territory latitude" placeholder="Latitude (optional)" />
+                  <input type="number" step="any" name="longitude" aria-label="Territory longitude" placeholder="Longitude (optional)" />
                 </div>
                 <div class="inline-form">
-                  <input type="number" step="any" min="0.5" name="radius_km" placeholder="Radius km (default 25)" />
+                  <input type="number" step="any" min="0.5" name="radius_km" aria-label="Geofence radius in kilometers" placeholder="Radius km (default 25)" />
                   <button type="submit" class="btn btn-primary">Add</button>
                 </div>
               </form>
@@ -412,7 +427,7 @@
             <div class="surface-card">
               <h2 class="card-title">Medicines <span class="count-muted" id="med-count">0</span></h2>
               <form id="form-medicine" class="inline-form">
-                <input type="text" name="name" placeholder="Add medicine name" required />
+                <input type="text" name="name" aria-label="Medicine name" placeholder="Add medicine name" required />
                 <button type="submit" class="btn btn-primary">Add</button>
               </form>
               <ul id="list-medicines" class="entity-list"></ul>
@@ -421,13 +436,13 @@
             <div class="surface-card">
               <h2 class="card-title">Doctors <span class="count-muted" id="doc-count">0</span></h2>
               <form id="form-doctor" class="form-stack compact-stack">
-                <input type="text" name="name" placeholder="Doctor name" required />
+                <input type="text" name="name" aria-label="Doctor name" placeholder="Doctor name" required />
                 <div class="two-col">
-                  <input type="number" step="any" name="latitude" placeholder="Clinic Lat (optional)" />
-                  <input type="number" step="any" name="longitude" placeholder="Clinic Lon (optional)" />
+                  <input type="number" step="any" name="latitude" aria-label="Clinic latitude" placeholder="Clinic Lat (optional)" />
+                  <input type="number" step="any" name="longitude" aria-label="Clinic longitude" placeholder="Clinic Lon (optional)" />
                 </div>
                 <div class="inline-form">
-                  <select name="location_id" id="doc-loc-select" required></select>
+                  <select name="location_id" id="doc-loc-select" aria-label="Doctor territory" required></select>
                   <button type="submit" class="btn btn-primary">Add</button>
                 </div>
               </form>
@@ -437,11 +452,11 @@
             <div class="surface-card">
               <h2 class="card-title">Representatives <span class="count-muted" id="rep-count">0</span></h2>
               <form id="form-representative" class="form-stack compact-stack">
-                <input type="text" name="name" placeholder="Representative full name" required />
-                <select name="location_id" id="rep-loc-select" required></select>
+                <input type="text" name="name" aria-label="Representative full name" placeholder="Representative full name" required />
+                <select name="location_id" id="rep-loc-select" aria-label="Representative territory" required></select>
                 <div class="two-col">
-                  <input type="email" name="email" placeholder="Email (optional)" />
-                  <input type="password" name="password" placeholder="Password (optional)" />
+                  <input type="email" name="email" aria-label="Representative email" placeholder="Email (optional)" />
+                  <input type="password" name="password" aria-label="Representative password" placeholder="Password (optional)" />
                 </div>
                 <button type="submit" class="btn btn-primary">Add Representative</button>
               </form>
@@ -489,10 +504,10 @@
             </div>
             <div class="header-actions">
               <div class="segmented" id="bugs-segmented" role="group" aria-label="Filter bug reports">
-                <button type="button" class="seg-btn active" data-status="open">Open</button>
-                <button type="button" class="seg-btn" data-status="in_progress">In progress</button>
-                <button type="button" class="seg-btn" data-status="resolved">Resolved</button>
-                <button type="button" class="seg-btn" data-status="">All</button>
+                <button type="button" class="seg-btn active" data-status="open" aria-pressed="true">Open</button>
+                <button type="button" class="seg-btn" data-status="in_progress" aria-pressed="false">In progress</button>
+                <button type="button" class="seg-btn" data-status="resolved" aria-pressed="false">Resolved</button>
+                <button type="button" class="seg-btn" data-status="" aria-pressed="false">All</button>
               </div>
               <button type="button" id="refresh-bugs-btn" class="btn btn-secondary">Refresh</button>
             </div>
@@ -503,6 +518,11 @@
 
       <!-- REPRESENTATIVE WORKSPACE -->
       <section id="workspace-rep" class="hidden">
+        <div id="rep-offline-queue-bar" class="callout callout-warn offline-queue-bar hidden" role="status" aria-live="polite">
+          <span id="rep-offline-queue-text"></span>
+          <button type="button" id="sync-offline-claims-btn" class="btn btn-secondary btn-sm">Sync now</button>
+        </div>
+
         <!-- Rep: My Requirements -->
         <div id="rep-tab-my-requirements" class="panel active" data-scope="rep">
           <header class="page-header">
@@ -512,18 +532,14 @@
             </div>
             <div class="header-actions">
               <div class="segmented" id="rep-req-segmented" role="group" aria-label="Filter requirements">
-                <button type="button" class="seg-btn active" data-filter="all">All</button>
-                <button type="button" class="seg-btn" data-filter="action">Action needed</button>
-                <button type="button" class="seg-btn" data-filter="pending">Pending</button>
-                <button type="button" class="seg-btn" data-filter="approved">Approved</button>
+                <button type="button" class="seg-btn active" data-filter="all" aria-pressed="true">All</button>
+                <button type="button" class="seg-btn" data-filter="action" aria-pressed="false">Action needed</button>
+                <button type="button" class="seg-btn" data-filter="pending" aria-pressed="false">Pending</button>
+                <button type="button" class="seg-btn" data-filter="approved" aria-pressed="false">Approved</button>
               </div>
               <button id="refresh-rep-btn" class="btn btn-secondary">Refresh</button>
             </div>
           </header>
-          <div id="rep-offline-queue-bar" class="callout callout-warn offline-queue-bar hidden">
-            <span id="rep-offline-queue-text"></span>
-            <button type="button" id="sync-offline-claims-btn" class="btn btn-secondary btn-sm">Sync now</button>
-          </div>
           <div id="rep-quick-summary"></div>
           <div class="surface-card">
             <div id="rep-requirements-list"></div>
@@ -549,8 +565,14 @@
               <p class="page-sub">Live audit of your verified deliveries against assigned requirements.</p>
             </div>
             <div class="header-actions">
-              <input type="date" id="rep-report-date-from" class="date-input-compact" aria-label="My compliance start date" title="From date" />
-              <input type="date" id="rep-report-date-to" class="date-input-compact" aria-label="My compliance end date" title="To date" />
+              <label class="date-field">
+                <span class="date-field-label">From</span>
+                <input type="date" id="rep-report-date-from" class="date-input-compact" aria-label="My compliance start date" />
+              </label>
+              <label class="date-field">
+                <span class="date-field-label">To</span>
+                <input type="date" id="rep-report-date-to" class="date-input-compact" aria-label="My compliance end date" />
+              </label>
               <button type="button" id="clear-rep-report-dates-btn" class="btn btn-secondary btn-sm">Clear</button>
             </div>
           </header>
@@ -566,7 +588,7 @@
       <div class="modal-header">
         <h2 id="claim-modal-title">Submit Delivery Proof</h2>
         <button type="button" id="close-claim-modal" class="icon-btn" aria-label="Close">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div id="claim-modal-summary" class="callout callout-neutral"></div>
@@ -577,7 +599,7 @@
         </div>
 
         <div class="field">
-          <label>Medicines delivered during this visit</label>
+          <span class="field-heading">Medicines delivered during this visit</span>
           <div id="claim-visit-items" class="med-rows"></div>
         </div>
 
@@ -586,7 +608,7 @@
           <div id="proof-dropzone" class="dropzone">
             <input type="file" name="proof" id="claim-proof-file" accept="image/jpeg,image/png,image/webp,application/pdf" required />
             <div id="dropzone-placeholder" class="dropzone-inner">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               <span><strong>Click to upload</strong> or drag and drop</span>
               <span class="dropzone-hint">Signed clinic receipt or delivery photo</span>
             </div>
@@ -595,12 +617,12 @@
         </div>
 
         <div class="field">
-          <label>Device Location Verification (GPS)</label>
+          <span class="field-heading">Device Location Verification (GPS)</span>
           <input type="hidden" name="latitude" id="claim-latitude" />
           <input type="hidden" name="longitude" id="claim-longitude" />
           <input type="hidden" name="location_accuracy_m" id="claim-accuracy" />
           <div class="inline-form" style="align-items:center">
-            <div id="claim-geo-status" class="callout callout-neutral" style="flex:1;margin:0;font-size:13px">
+            <div id="claim-geo-status" class="callout callout-neutral" aria-live="polite" style="flex:1;margin:0;font-size:13px">
               Location not captured yet.
             </div>
             <button type="button" id="capture-geo-btn" class="btn btn-secondary btn-sm">Capture GPS</button>
@@ -628,7 +650,7 @@
         <div class="lightbox-actions">
           <a id="lightbox-open-tab" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener">Open Original</a>
           <button type="button" id="close-lightbox" class="icon-btn" aria-label="Close">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
       </div>
@@ -644,7 +666,7 @@
       <div class="modal-header">
         <h2 id="bug-modal-title">Report a bug</h2>
         <button type="button" id="close-bug-modal" class="icon-btn" aria-label="Close">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <form id="form-bug" class="form-stack">
@@ -686,7 +708,7 @@
       <div class="modal-header">
         <h2 id="password-modal-title">Change password</h2>
         <button type="button" id="close-password-modal" class="icon-btn" aria-label="Close">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <form id="form-change-password" class="form-stack">
@@ -716,7 +738,7 @@
       <div class="modal-header">
         <h2 id="reset-password-modal-title">Reset user password</h2>
         <button type="button" id="close-reset-password-modal" class="icon-btn" aria-label="Close">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <p id="admin-reset-target-label" class="muted" style="margin-top:0"></p>
@@ -738,9 +760,9 @@
   <div id="install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
     <div class="modal-dialog modal-sm">
       <div class="modal-header">
-        <h2 id="install-modal-title">Install RepChecker App</h2>
+        <h2 id="install-modal-title">Install RepChecker Web App</h2>
         <button type="button" id="close-install-modal" class="icon-btn" aria-label="Close">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div id="install-modal-steps" class="install-steps"></div>
@@ -751,7 +773,7 @@
   </div>
 
   <!-- Confirm Delete Modal -->
-  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <div class="modal-dialog modal-sm">
       <div class="modal-header">
         <h2 id="confirm-title">Confirm deletion</h2>

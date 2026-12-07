@@ -25,6 +25,10 @@ const state = {
 let confirmResolver = null;
 let previewObjectUrl = null;
 let geoRequestToken = 0;
+let claimsReqToken = 0;
+let reportReqToken = 0;
+let bugsReqToken = 0;
+const openModalStack = [];
 
 const CONNECTION_STATUS = {
   ONLINE: "online",
@@ -53,6 +57,12 @@ function getUnavailableStatus() {
   return navigator.onLine ? CONNECTION_STATUS.SERVER_DOWN : CONNECTION_STATUS.OFFLINE;
 }
 
+function syncBannerHeightVar() {
+  const banner = document.getElementById("connection-banner");
+  const height = banner && !banner.classList.contains("hidden") ? banner.offsetHeight : 0;
+  document.documentElement.style.setProperty("--banner-h", `${height}px`);
+}
+
 function setConnectionStatus(nextStatus) {
   const prevStatus = connectionStatus;
   connectionStatus = nextStatus;
@@ -67,17 +77,24 @@ function setConnectionStatus(nextStatus) {
     banner.classList.add(cfg.className);
     banner.classList.remove("hidden");
     textEl.textContent = cfg.message;
+    syncBannerHeightVar();
   } else {
     banner.classList.add("hidden");
     textEl.textContent = "";
+    syncBannerHeightVar();
     if (
       prevStatus === CONNECTION_STATUS.OFFLINE ||
       prevStatus === CONNECTION_STATUS.SERVER_DOWN
     ) {
       showToast("Connection restored.", "success");
+      if (state.user && state.user.role === "rep") {
+        syncOfflineClaims().catch(() => {});
+      }
     }
   }
 }
+
+window.addEventListener("resize", syncBannerHeightVar);
 
 async function checkServerHealth() {
   const token = ++healthCheckToken;
@@ -217,7 +234,7 @@ function statusPill(status) {
     unclaimed: ["pill-neutral", "Not Submitted"],
   };
   const [cls, label] = map[status] || ["pill-neutral", status];
-  return `<span class="pill ${cls}">${label}</span>`;
+  return `<span class="pill ${cls}">${escapeHtml(label)}</span>`;
 }
 
 function geoPill(claim) {
@@ -283,19 +300,75 @@ function syncDoctorSelectForRep(repSelectId, docSelectId) {
   );
 }
 
-// --- Confirm & Lightbox Modals ---
+// --- Modal Focus Trap, Confirm & Lightbox Modals ---
 
-function confirmAction(title, message) {
+function getFocusableElements(container) {
+  return Array.from(
+    container.querySelectorAll(
+      'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => el.offsetParent !== null && !el.closest(".hidden"));
+}
+
+function openModalDialog(modalEl, initialFocusEl = null, triggerEl = null) {
+  if (!modalEl) return;
+  const existingIdx = openModalStack.findIndex((entry) => entry.modal === modalEl);
+  let trigger = triggerEl;
+  if (existingIdx >= 0) {
+    if (!trigger) {
+      trigger = openModalStack[existingIdx].trigger;
+    }
+    openModalStack.splice(existingIdx, 1);
+  } else if (!trigger) {
+    trigger = document.activeElement;
+  }
+  openModalStack.push({ modal: modalEl, trigger });
+  modalEl.classList.remove("hidden");
+  document.body.classList.add("modal-open");
+  const target = initialFocusEl || getFocusableElements(modalEl)[0];
+  if (target && typeof target.focus === "function") {
+    target.focus();
+  }
+}
+
+function closeModalDialog(modalEl) {
+  if (!modalEl || modalEl.classList.contains("hidden")) return false;
+  modalEl.classList.add("hidden");
+  const idx = openModalStack.findIndex((entry) => entry.modal === modalEl);
+  let trigger = null;
+  if (idx >= 0) {
+    trigger = openModalStack[idx].trigger;
+    openModalStack.splice(idx, 1);
+  }
+  if (openModalStack.length === 0) {
+    document.body.classList.remove("modal-open");
+    if (trigger && typeof trigger.focus === "function" && trigger.isConnected) {
+      trigger.focus();
+    }
+  } else {
+    const topEntry = openModalStack[openModalStack.length - 1];
+    if (topEntry && !topEntry.modal.contains(document.activeElement)) {
+      getFocusableElements(topEntry.modal)[0]?.focus();
+    }
+  }
+  return true;
+}
+
+function confirmAction(title, message, triggerEl = null) {
   document.getElementById("confirm-title").textContent = title;
   document.getElementById("confirm-message").textContent = message;
-  document.getElementById("confirm-modal").classList.remove("hidden");
+  openModalDialog(
+    document.getElementById("confirm-modal"),
+    document.getElementById("confirm-cancel"),
+    triggerEl
+  );
   return new Promise((resolve) => {
     confirmResolver = resolve;
   });
 }
 
 function closeConfirm(result) {
-  document.getElementById("confirm-modal").classList.add("hidden");
+  if (!closeModalDialog(document.getElementById("confirm-modal"))) return;
   if (confirmResolver) {
     const resolve = confirmResolver;
     confirmResolver = null;
@@ -303,15 +376,19 @@ function closeConfirm(result) {
   }
 }
 
-function openLightbox(url, title) {
+function openLightbox(url, title, triggerEl = null) {
   document.getElementById("lightbox-title").textContent = title || "Proof Preview";
   document.getElementById("lightbox-img").src = url;
   document.getElementById("lightbox-open-tab").href = url;
-  document.getElementById("lightbox-modal").classList.remove("hidden");
+  openModalDialog(
+    document.getElementById("lightbox-modal"),
+    document.getElementById("close-lightbox"),
+    triggerEl
+  );
 }
 
 function closeLightbox() {
-  document.getElementById("lightbox-modal").classList.add("hidden");
+  if (!closeModalDialog(document.getElementById("lightbox-modal"))) return;
   document.getElementById("lightbox-img").src = "";
 }
 
@@ -351,7 +428,7 @@ function renderReportHtml(report) {
 
     html += `<div class="doctor-audit-card">
       <div class="doctor-audit-header">
-        <h3>Dr. ${escapeHtml(doc.doctor)}</h3>
+        <h2>Dr. ${escapeHtml(doc.doctor)}</h2>
         ${allGood ? `<span class="pill pill-ok">On Track</span>` : ""}
       </div>`;
 
@@ -553,6 +630,13 @@ function buildMedicineRow(containerId, selectedMedId = "", sampleCount = 10) {
   populateSelect(select, state.medicines, (m) => m.name, "No medicines available");
   if (selectedMedId) select.value = String(selectedMedId);
 
+  const countWrap = document.createElement("div");
+  countWrap.className = "med-count-wrap";
+
+  const countLabel = document.createElement("span");
+  countLabel.className = "med-mobile-label";
+  countLabel.textContent = "Samples";
+
   const countInput = document.createElement("input");
   countInput.type = "number";
   countInput.className = "med-count-item";
@@ -561,6 +645,9 @@ function buildMedicineRow(containerId, selectedMedId = "", sampleCount = 10) {
   countInput.value = String(sampleCount);
   countInput.placeholder = "Samples";
   countInput.required = true;
+
+  countWrap.appendChild(countLabel);
+  countWrap.appendChild(countInput);
 
   const rmBtn = document.createElement("button");
   rmBtn.type = "button";
@@ -572,7 +659,7 @@ function buildMedicineRow(containerId, selectedMedId = "", sampleCount = 10) {
   });
 
   row.appendChild(select);
-  row.appendChild(countInput);
+  row.appendChild(countWrap);
   row.appendChild(rmBtn);
   return row;
 }
@@ -615,14 +702,14 @@ function renderDeliveryTable(tbodyId, countId, rows, resource, query) {
   tbody.innerHTML = filtered
     .map(
       (row) => `<tr>
-        <td><span class="code-badge">${escapeHtml(row.code)}</span></td>
-        <td><strong>${escapeHtml(row.rep_name)}</strong></td>
-        <td>Dr. ${escapeHtml(row.doctor_name)}</td>
-        <td>${escapeHtml(row.medicine_name)}</td>
-        <td class="num">${row.sample_count}</td>
-        <td>${escapeHtml(row.location_name)}</td>
-        <td>${escapeHtml(row.date)}</td>
-        <td class="num"><button class="btn btn-danger-ghost" data-action="delete" data-resource="${resource}" data-id="${row.id}" data-label="${escapeHtml(row.code)}">Delete</button></td>
+        <td data-label="Code"><span class="code-badge">${escapeHtml(row.code)}</span></td>
+        <td data-label="Representative"><strong>${escapeHtml(row.rep_name)}</strong></td>
+        <td data-label="Doctor">Dr. ${escapeHtml(row.doctor_name)}</td>
+        <td data-label="Medicine">${escapeHtml(row.medicine_name)}</td>
+        <td data-label="Samples" class="num">${row.sample_count}</td>
+        <td data-label="Territory">${escapeHtml(row.location_name)}</td>
+        <td data-label="Date">${escapeHtml(row.date)}</td>
+        <td class="num table-action-cell"><button class="btn btn-danger-ghost" data-action="delete" data-resource="${resource}" data-id="${row.id}" data-label="${escapeHtml(row.code)}">Delete</button></td>
       </tr>`
     )
     .join("");
@@ -669,7 +756,7 @@ function renderManagerClaims() {
       const footerHtml =
         c.status === "pending"
           ? `<div class="review-bar">
-              <input type="text" id="review-note-${c.id}" placeholder="Optional review note (or reason for rejection)" />
+              <input type="text" id="review-note-${c.id}" aria-label="Review note for ${escapeHtml(c.code)}" placeholder="Optional review note (or reason for rejection)" />
               <button class="btn btn-approve" data-action="review" data-id="${c.id}" data-decision="approved">Approve &amp; Log</button>
               <button class="btn btn-danger-ghost" data-action="review" data-id="${c.id}" data-decision="rejected">Reject</button>
             </div>`
@@ -716,6 +803,7 @@ function renderManagerClaims() {
 }
 
 async function loadManagerClaims() {
+  const token = ++claimsReqToken;
   let filtered;
   let pending;
   if (state.claimFilter === "pending") {
@@ -728,6 +816,7 @@ async function loadManagerClaims() {
       api("/api/claims?status=pending"),
     ]);
   }
+  if (token !== claimsReqToken) return;
   state.claims = filtered;
   const pill = document.getElementById("pending-count-pill");
   if (pending.length > 0) {
@@ -753,6 +842,7 @@ function buildDateRangeQuery(fromId, toId) {
 }
 
 async function loadManagerReport() {
+  const token = ++reportReqToken;
   const container = document.getElementById("report-content");
   const repId = document.getElementById("report-rep-select").value;
   if (!repId) {
@@ -763,8 +853,10 @@ async function loadManagerReport() {
   try {
     const qs = buildDateRangeQuery("report-date-from", "report-date-to");
     const report = await api(`/api/reports/${repId}${qs}`);
+    if (token !== reportReqToken) return;
     container.innerHTML = renderReportHtml(report);
   } catch (err) {
+    if (token !== reportReqToken) return;
     container.innerHTML = `<div class="callout callout-bad">Could not load compliance report: ${escapeHtml(err.message)}</div>`;
   }
 }
@@ -782,6 +874,9 @@ async function refreshManager() {
       isAdmin ? api("/api/users") : Promise.resolve([]),
     ]);
   Object.assign(state, { locations, medicines, doctors, representatives, transactions, requirements, users });
+  if (!state.user || (state.user.role !== "admin" && state.user.role !== "manager")) {
+    return;
+  }
   renderManagerDirectory();
   renderDeliveryTable("table-requirements", "req-total-count", state.requirements, "requirements", state.reqSearch);
   renderDeliveryTable("table-transactions", "tra-total-count", state.transactions, "transactions", state.traSearch);
@@ -828,12 +923,12 @@ function renderBugReports() {
       }
 
       return `<div class="claim-card">
-        <div class="claim-layout" style="${mediaHtml ? "" : "grid-template-columns:1fr"}">
+        <div class="claim-layout" style="${mediaHtml ? "" : "grid-template-columns:minmax(0, 1fr)"}">
           <div>
             <div class="claim-top">
               <span class="code-badge">${escapeHtml(b.code)}</span>
-              <span class="pill ${cls}">${label}</span>
-              <span class="pill pill-info">${surfaceLabel}</span>
+              <span class="pill ${cls}">${escapeHtml(label)}</span>
+              <span class="pill pill-info">${escapeHtml(surfaceLabel)}</span>
               <span class="claim-heading">${escapeHtml(b.reporter_email)} (${escapeHtml(b.reporter_role)})</span>
             </div>
             <p class="muted" style="margin:0 0 8px;font-size:12.5px"><strong>Device:</strong> ${escapeHtml(b.device_info)}</p>
@@ -855,6 +950,7 @@ function renderBugReports() {
 }
 
 async function loadBugReports() {
+  const token = ++bugsReqToken;
   let filtered;
   let openList;
   if (state.bugFilter === "open") {
@@ -867,6 +963,7 @@ async function loadBugReports() {
       api("/api/bug-reports?status=open"),
     ]);
   }
+  if (token !== bugsReqToken) return;
   state.bugReports = filtered;
   const pill = document.getElementById("open-bugs-pill");
   if (pill) {
@@ -927,7 +1024,7 @@ function renderRepRequirements() {
     return;
   }
 
-  container.innerHTML = `<div class="table-wrap"><table>
+  container.innerHTML = `<div class="table-wrap"><table class="responsive-table">
     <thead>
       <tr>
         <th>Code</th>
@@ -945,16 +1042,16 @@ function renderRepRequirements() {
           const canSubmit = req.claim_status === "unclaimed" || req.claim_status === "rejected";
           const noteHtml =
             req.claim_status === "rejected" && req.latest_review_notes
-              ? `<div class="callout callout-bad">Rejected: ${escapeHtml(req.latest_review_notes)}</div>`
+              ? `<div class="callout callout-bad" style="margin-top:6px">Rejected: ${escapeHtml(req.latest_review_notes)}</div>`
               : "";
           return `<tr>
-            <td><span class="code-badge">${escapeHtml(req.code)}</span></td>
-            <td><strong>Dr. ${escapeHtml(req.doctor_name)}</strong><div class="muted" style="font-size:12px">${escapeHtml(req.location_name)}</div></td>
-            <td>${escapeHtml(req.medicine_name)}</td>
-            <td class="num">${req.sample_count}</td>
-            <td>${escapeHtml(req.date)}</td>
-            <td>${statusPill(req.claim_status)}${noteHtml}</td>
-            <td class="num">
+            <td data-label="Code"><span class="code-badge">${escapeHtml(req.code)}</span></td>
+            <td data-label="Doctor"><div><strong>Dr. ${escapeHtml(req.doctor_name)}</strong><div class="muted" style="font-size:12px">${escapeHtml(req.location_name)}</div></div></td>
+            <td data-label="Medicine">${escapeHtml(req.medicine_name)}</td>
+            <td data-label="Samples" class="num">${req.sample_count}</td>
+            <td data-label="Required Date">${escapeHtml(req.date)}</td>
+            <td data-label="Status"><div>${statusPill(req.claim_status)}${noteHtml}</div></td>
+            <td class="num table-action-cell">
               ${
                 canSubmit
                   ? `<button class="btn btn-primary btn-sm" data-action="open-claim" data-id="${req.id}">${
@@ -1011,14 +1108,23 @@ function renderRepClaims() {
 }
 
 let isSyncingOfflineClaims = false;
-let lastResetPasswordTrigger = null;
 
 async function updateOfflineQueueBanner() {
   const bar = document.getElementById("rep-offline-queue-bar");
   const textEl = document.getElementById("rep-offline-queue-text");
   if (!bar || !textEl || !window.RepOffline) return;
-  const repId = state.user?.rep_id ?? null;
+  if (!state.user || state.user.role !== "rep" || state.user.rep_id == null) {
+    bar.classList.add("hidden");
+    textEl.textContent = "";
+    return;
+  }
+  const repId = state.user.rep_id;
   const count = await window.RepOffline.countQueuedClaims(repId);
+  if (!state.user || state.user.role !== "rep" || state.user.rep_id !== repId) {
+    bar.classList.add("hidden");
+    textEl.textContent = "";
+    return;
+  }
   if (count > 0) {
     textEl.textContent = `${count} offline delivery proof${count === 1 ? "" : "s"} queued locally and ready to upload.`;
     bar.classList.remove("hidden");
@@ -1029,20 +1135,35 @@ async function updateOfflineQueueBanner() {
 }
 
 async function syncOfflineClaims() {
-  if (isSyncingOfflineClaims || !window.RepOffline || !state.user || state.user.role !== "rep") {
+  if (
+    isSyncingOfflineClaims ||
+    !window.RepOffline ||
+    !state.user ||
+    state.user.role !== "rep" ||
+    state.user.rep_id == null ||
+    !navigator.onLine
+  ) {
     return 0;
   }
-  if (!navigator.onLine) return 0;
-  const repId = state.user.rep_id;
-  const queued = await window.RepOffline.listQueuedClaims(repId);
-  if (!queued.length) {
-    await updateOfflineQueueBanner();
-    return 0;
-  }
+  // Set lock synchronously before first await so concurrent online/retry/init calls cannot race
   isSyncingOfflineClaims = true;
   let synced = 0;
   try {
+    const repId = state.user.rep_id;
+    const queued = await window.RepOffline.listQueuedClaims(repId);
+    if (!queued.length) {
+      return 0;
+    }
     for (const item of queued) {
+      if (!state.user || state.user.role !== "rep" || state.user.rep_id !== repId) {
+        break;
+      }
+      const rawData = item.proof_buffer || item.proof_blob;
+      if (!rawData || (rawData.byteLength !== undefined && rawData.byteLength === 0) || (rawData.size !== undefined && rawData.size === 0)) {
+        await window.RepOffline.removeQueuedClaim(item.id);
+        showToast("Dropped corrupted offline proof without image data.", "error");
+        continue;
+      }
       const fd = new FormData();
       fd.set("items_json", item.items_json);
       fd.set("delivery_date", item.delivery_date);
@@ -1052,7 +1173,6 @@ async function syncOfflineClaims() {
       if (item.location_accuracy_m != null) {
         fd.set("location_accuracy_m", String(item.location_accuracy_m));
       }
-      const rawData = item.proof_buffer || item.proof_blob;
       const proofFile = new File([rawData], item.proof_name || "proof.jpg", {
         type: item.proof_type || "image/jpeg",
       });
@@ -1066,7 +1186,7 @@ async function syncOfflineClaims() {
         const isTransientOrAuth =
           err.isNetworkError || err.status === 401 || err.status === 429 || (err.status ?? 0) >= 500;
         if (isTransientOrAuth) {
-          if (err.status === 401) {
+          if (err.status === 401 && state.user) {
             showToast("Session expired — sign in again to finish syncing offline proofs.", "error");
           }
           break;
@@ -1076,9 +1196,13 @@ async function syncOfflineClaims() {
         showToast(`Offline submission could not be synced: ${err.message}`, "error");
       }
     }
-    if (synced > 0) {
+    if (synced > 0 && state.user && state.user.role === "rep" && state.user.rep_id === repId) {
       showToast(`Synced ${synced} offline delivery proof${synced === 1 ? "" : "s"}.`);
-      await refreshRep();
+      try {
+        await refreshRep();
+      } catch (err) {
+        showToast(err.message || "Could not refresh submissions after sync.", "error");
+      }
     }
   } finally {
     isSyncingOfflineClaims = false;
@@ -1190,7 +1314,7 @@ function captureDeviceLocation() {
   );
 }
 
-function openClaimModal(requirementId) {
+function openClaimModal(requirementId, triggerEl = null) {
   const req = state.repRequirements.find((r) => r.id === requirementId);
   if (!req) return;
 
@@ -1216,8 +1340,7 @@ function openClaimModal(requirementId) {
           <input type="checkbox" class="claim-item-check" style="width:auto" checked />
           <span><strong>${escapeHtml(item.medicine_name)}</strong> <span class="muted">(${escapeHtml(item.code)}, target ${item.sample_count})</span></span>
         </label>
-        <input type="number" class="claim-item-count" min="0" value="${item.sample_count}" aria-label="Samples for ${escapeHtml(item.medicine_name)}" required />
-        <span></span>
+        <input type="number" class="claim-item-count" min="0" value="${item.sample_count}" placeholder="Qty" aria-label="Samples for ${escapeHtml(item.medicine_name)}" required />
       </div>`
     )
     .join("");
@@ -1237,12 +1360,16 @@ function openClaimModal(requirementId) {
       : `<strong>${itemsToRender.length} medicines</strong>`;
   document.getElementById("claim-modal-summary").innerHTML =
     `Visit to <strong>Dr. ${escapeHtml(req.doctor_name)}</strong> (${escapeHtml(req.location_name)}) on <strong>${escapeHtml(req.date)}</strong> for ${medLabel}. One proof photo and GPS capture covers all selected medicines.`;
-  document.getElementById("claim-modal").classList.remove("hidden");
+  openModalDialog(
+    document.getElementById("claim-modal"),
+    document.getElementById("claim-delivery-date"),
+    triggerEl
+  );
   captureDeviceLocation();
 }
 
 function closeClaimModal() {
-  document.getElementById("claim-modal").classList.add("hidden");
+  if (!closeModalDialog(document.getElementById("claim-modal"))) return;
   resetDropzone();
   resetGeoCapture();
 }
@@ -1274,14 +1401,24 @@ function showShell(mode) {
 
   // Always reset to the default tab for the active workspace so stale tabs never leak across roles
   if (isStaffMode) {
-    document.querySelectorAll('.nav-item[data-scope="manager"]').forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll('.nav-item[data-scope="manager"]').forEach((b) => {
+      b.classList.remove("active");
+      b.removeAttribute("aria-current");
+    });
     document.querySelectorAll('.panel[data-scope="manager"]').forEach((p) => p.classList.remove("active"));
-    document.querySelector('.nav-item[data-scope="manager"][data-tab="reviews"]')?.classList.add("active");
+    const defaultBtn = document.querySelector('.nav-item[data-scope="manager"][data-tab="reviews"]');
+    defaultBtn?.classList.add("active");
+    defaultBtn?.setAttribute("aria-current", "page");
     document.getElementById("manager-tab-reviews")?.classList.add("active");
   } else if (mode === "rep") {
-    document.querySelectorAll('.nav-item[data-scope="rep"]').forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll('.nav-item[data-scope="rep"]').forEach((b) => {
+      b.classList.remove("active");
+      b.removeAttribute("aria-current");
+    });
     document.querySelectorAll('.panel[data-scope="rep"]').forEach((p) => p.classList.remove("active"));
-    document.querySelector('.nav-item[data-scope="rep"][data-tab="my-requirements"]')?.classList.add("active");
+    const defaultRepBtn = document.querySelector('.nav-item[data-scope="rep"][data-tab="my-requirements"]');
+    defaultRepBtn?.classList.add("active");
+    defaultRepBtn?.setAttribute("aria-current", "page");
     document.getElementById("rep-tab-my-requirements")?.classList.add("active");
   }
 
@@ -1326,12 +1463,12 @@ document.addEventListener("click", async (event) => {
   const action = trigger.dataset.action;
 
   if (action === "lightbox") {
-    openLightbox(trigger.dataset.url, trigger.dataset.title);
+    openLightbox(trigger.dataset.url, trigger.dataset.title, trigger);
     return;
   }
 
   if (action === "open-claim") {
-    openClaimModal(Number(trigger.dataset.id));
+    openClaimModal(Number(trigger.dataset.id), trigger);
     return;
   }
 
@@ -1346,16 +1483,19 @@ document.addEventListener("click", async (event) => {
     const label = trigger.dataset.label || `#${id}`;
     const ok = await confirmAction(
       "Confirm deletion",
-      `Are you sure you want to delete "${label}"? This action cannot be undone.`
+      `Are you sure you want to delete "${label}"? This action cannot be undone.`,
+      trigger
     );
     if (!ok) return;
-    try {
-      await api(`/api/${resource}/${id}`, { method: "DELETE" });
-      showToast(`Deleted ${label}.`);
-      await refreshManager();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    await withBusy(trigger, "Deleting...", async () => {
+      try {
+        await api(`/api/${resource}/${id}`, { method: "DELETE" });
+        showToast(`Deleted ${label}.`);
+        await refreshManager();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
     return;
   }
 
@@ -1401,24 +1541,67 @@ document.addEventListener("click", async (event) => {
   }
 });
 
+function closeTopModal() {
+  const top = openModalStack[openModalStack.length - 1]?.modal;
+  if (!top) return;
+  switch (top.id) {
+    case "claim-modal":
+      closeClaimModal();
+      break;
+    case "bug-modal":
+      closeBugModal();
+      break;
+    case "password-modal":
+      closePasswordModal();
+      break;
+    case "reset-password-modal":
+      closeResetPasswordModal();
+      break;
+    case "install-modal":
+      closeInstallModal();
+      break;
+    case "lightbox-modal":
+      closeLightbox();
+      break;
+    case "confirm-modal":
+      closeConfirm(false);
+      break;
+    default:
+      closeModalDialog(top);
+  }
+}
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
-    closeClaimModal();
-    closeBugModal();
-    closePasswordModal();
-    closeResetPasswordModal();
-    closeInstallModal();
-    closeLightbox();
-    closeConfirm(false);
+    closeTopModal();
+    return;
+  }
+  if (event.key === "Tab" && openModalStack.length > 0) {
+    const activeModal = openModalStack[openModalStack.length - 1].modal;
+    const focusables = getFocusableElements(activeModal);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !activeModal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !activeModal.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 });
 
 document.querySelectorAll(".nav-item").forEach((btn) => {
   btn.addEventListener("click", () => {
     const scope = btn.dataset.scope;
-    document.querySelectorAll(`.nav-item[data-scope="${scope}"]`).forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(`.nav-item[data-scope="${scope}"]`).forEach((b) => {
+      b.classList.remove("active");
+      b.removeAttribute("aria-current");
+    });
     document.querySelectorAll(`.panel[data-scope="${scope}"]`).forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
+    btn.setAttribute("aria-current", "page");
     document.getElementById(`${scope}-tab-${btn.dataset.tab}`).classList.add("active");
   });
 });
@@ -1426,8 +1609,12 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
 document.getElementById("claims-segmented").addEventListener("click", (event) => {
   const btn = event.target.closest(".seg-btn");
   if (!btn) return;
-  document.querySelectorAll("#claims-segmented .seg-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll("#claims-segmented .seg-btn").forEach((b) => {
+    b.classList.remove("active");
+    b.setAttribute("aria-pressed", "false");
+  });
   btn.classList.add("active");
+  btn.setAttribute("aria-pressed", "true");
   state.claimFilter = btn.dataset.status;
   loadManagerClaims().catch((err) => showToast(err.message, "error"));
 });
@@ -1457,7 +1644,26 @@ document.getElementById("form-login").addEventListener("submit", async (event) =
 
 document.getElementById("logout-btn").addEventListener("click", async () => {
   await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+  claimsReqToken += 1;
+  reportReqToken += 1;
+  bugsReqToken += 1;
+  closeClaimModal();
+  closeBugModal();
+  closePasswordModal();
+  closeResetPasswordModal();
+  closeInstallModal();
+  closeLightbox();
+  closeConfirm(false);
+
   state.user = null;
+  state.claimFilter = "pending";
+  state.bugFilter = "open";
+  state.claimSearch = "";
+  state.claimGeoFilter = "";
+  state.dirSearch = "";
+  state.repReqFilter = "all";
+  state.reqSearch = "";
+  state.traSearch = "";
   state.locations = [];
   state.medicines = [];
   state.doctors = [];
@@ -1470,10 +1676,39 @@ document.getElementById("logout-btn").addEventListener("click", async () => {
   state.repRequirements = [];
   state.repClaims = [];
   state.repReport = null;
-  const bugsListEl = document.getElementById("admin-bugs-list");
-  if (bugsListEl) bugsListEl.innerHTML = "";
-  const openBugsPill = document.getElementById("open-bugs-pill");
-  if (openBugsPill) openBugsPill.classList.add("hidden");
+
+  for (const id of [
+    "search-claims",
+    "search-directory",
+    "search-requirements",
+    "search-transactions",
+    "filter-claims-geo",
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  }
+  for (const id of [
+    "manager-claims-list",
+    "table-requirements",
+    "table-transactions",
+    "report-content",
+    "rep-requirements-list",
+    "rep-claims-list",
+    "rep-report-content",
+    "rep-quick-summary",
+    "admin-bugs-list",
+    "list-locations",
+    "list-medicines",
+    "list-doctors",
+    "list-representatives",
+    "list-users",
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = "";
+  }
+  for (const pillId of ["pending-count-pill", "open-bugs-pill", "rep-offline-queue-bar"]) {
+    document.getElementById(pillId)?.classList.add("hidden");
+  }
   showShell("login");
   showToast("Signed out.");
 });
@@ -1503,8 +1738,12 @@ document.getElementById("search-directory").addEventListener("input", (e) => {
 document.getElementById("rep-req-segmented").addEventListener("click", (event) => {
   const btn = event.target.closest(".seg-btn");
   if (!btn) return;
-  document.querySelectorAll("#rep-req-segmented .seg-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll("#rep-req-segmented .seg-btn").forEach((b) => {
+    b.classList.remove("active");
+    b.setAttribute("aria-pressed", "false");
+  });
   btn.classList.add("active");
+  btn.setAttribute("aria-pressed", "true");
   state.repReqFilter = btn.dataset.filter;
   renderRepRequirements();
 });
@@ -1664,21 +1903,26 @@ document.getElementById("form-claim").addEventListener("submit", async (event) =
       const latRaw = formData.get("latitude");
       const lonRaw = formData.get("longitude");
       const accRaw = formData.get("location_accuracy_m");
-      await window.RepOffline.enqueueClaim(
-        {
-          rep_id: state.user?.rep_id ?? null,
-          items_json: formData.get("items_json"),
-          delivery_date: formData.get("delivery_date"),
-          notes: formData.get("notes") || "",
-          latitude: latRaw ? Number(latRaw) : null,
-          longitude: lonRaw ? Number(lonRaw) : null,
-          location_accuracy_m: accRaw ? Number(accRaw) : null,
-        },
-        proofToSend
-      );
+      try {
+        await window.RepOffline.enqueueClaim(
+          {
+            rep_id: state.user?.rep_id ?? null,
+            items_json: formData.get("items_json"),
+            delivery_date: formData.get("delivery_date"),
+            notes: formData.get("notes") || "",
+            latitude: latRaw ? Number(latRaw) : null,
+            longitude: lonRaw ? Number(lonRaw) : null,
+            location_accuracy_m: accRaw ? Number(accRaw) : null,
+          },
+          proofToSend
+        );
+      } catch (queueErr) {
+        showToast(queueErr.message || "Could not save proof offline on this device.", "error");
+        return false;
+      }
       closeClaimModal();
       await updateOfflineQueueBanner();
-      showToast("No connection — saved offline and will sync automatically when online.");
+      showToast("Connection unavailable — saved offline and will sync automatically when online.");
       return true;
     };
 
@@ -1694,7 +1938,8 @@ document.getElementById("form-claim").addEventListener("submit", async (event) =
       );
       await refreshRep();
     } catch (err) {
-      if (err.isNetworkError && (await queuePayload())) {
+      const canQueueLocally = err.isNetworkError || err.status === 429 || (err.status ?? 0) >= 500;
+      if (canQueueLocally && (await queuePayload())) {
         return;
       }
       showToast(err.message, "error");
@@ -1871,23 +2116,22 @@ function detectDeviceSummary() {
   return `${os} ${browser} (${window.innerWidth}x${window.innerHeight})`;
 }
 
-function openBugModal() {
+function openBugModal(event) {
   const isStandalone =
     window.matchMedia("(display-mode: standalone)").matches || Boolean(window.navigator.standalone);
   document.getElementById("bug-surface").value = isStandalone ? "app" : "website";
   document.getElementById("bug-device").value = detectDeviceSummary();
   document.getElementById("bug-description").value = "";
   document.getElementById("bug-attachment").value = "";
-  document.getElementById("bug-modal").classList.remove("hidden");
-  document.getElementById("bug-description").focus();
+  openModalDialog(
+    document.getElementById("bug-modal"),
+    document.getElementById("bug-description"),
+    event?.currentTarget || document.getElementById("open-bug-modal-btn")
+  );
 }
 
 function closeBugModal() {
-  const modal = document.getElementById("bug-modal");
-  if (!modal.classList.contains("hidden")) {
-    modal.classList.add("hidden");
-    document.getElementById("open-bug-modal-btn")?.focus();
-  }
+  closeModalDialog(document.getElementById("bug-modal"));
 }
 
 document.getElementById("open-bug-modal-btn").addEventListener("click", openBugModal);
@@ -1900,8 +2144,12 @@ document.getElementById("bug-modal").addEventListener("click", (e) => {
 document.getElementById("bugs-segmented").addEventListener("click", (event) => {
   const btn = event.target.closest(".seg-btn");
   if (!btn) return;
-  document.querySelectorAll("#bugs-segmented .seg-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll("#bugs-segmented .seg-btn").forEach((b) => {
+    b.classList.remove("active");
+    b.setAttribute("aria-pressed", "false");
+  });
   btn.classList.add("active");
+  btn.setAttribute("aria-pressed", "true");
   state.bugFilter = btn.dataset.status;
   loadBugReports().catch((err) => showToast(err.message, "error"));
 });
@@ -1939,18 +2187,17 @@ document.getElementById("form-bug").addEventListener("submit", async (event) => 
 
 // --- Change Password Modal ---
 
-function openPasswordModal() {
+function openPasswordModal(event) {
   document.getElementById("form-change-password").reset();
-  document.getElementById("password-modal").classList.remove("hidden");
-  document.getElementById("pw-current").focus();
+  openModalDialog(
+    document.getElementById("password-modal"),
+    document.getElementById("pw-current"),
+    event?.currentTarget || document.getElementById("open-password-modal-btn")
+  );
 }
 
 function closePasswordModal() {
-  const modal = document.getElementById("password-modal");
-  if (!modal.classList.contains("hidden")) {
-    modal.classList.add("hidden");
-    document.getElementById("open-password-modal-btn")?.focus();
-  }
+  closeModalDialog(document.getElementById("password-modal"));
 }
 
 document.getElementById("open-password-modal-btn").addEventListener("click", openPasswordModal);
@@ -1991,22 +2238,19 @@ document.getElementById("form-change-password").addEventListener("submit", async
 // --- Admin: Reset User Password Modal ---
 
 function openResetPasswordModal(userId, emailLabel, triggerEl = null) {
-  lastResetPasswordTrigger = triggerEl || document.activeElement;
   document.getElementById("form-admin-reset-password").reset();
   document.getElementById("admin-reset-user-id").value = String(userId);
   document.getElementById("admin-reset-target-label").textContent =
     `Set a temporary password for ${emailLabel}. Existing sessions for this account will be signed out.`;
-  document.getElementById("reset-password-modal").classList.remove("hidden");
-  document.getElementById("admin-reset-new-pw").focus();
+  openModalDialog(
+    document.getElementById("reset-password-modal"),
+    document.getElementById("admin-reset-new-pw"),
+    triggerEl
+  );
 }
 
 function closeResetPasswordModal() {
-  const modal = document.getElementById("reset-password-modal");
-  if (!modal.classList.contains("hidden")) {
-    modal.classList.add("hidden");
-    lastResetPasswordTrigger?.focus?.();
-    lastResetPasswordTrigger = null;
-  }
+  closeModalDialog(document.getElementById("reset-password-modal"));
 }
 
 document.getElementById("close-reset-password-modal").addEventListener("click", closeResetPasswordModal);
@@ -2039,7 +2283,6 @@ document.getElementById("form-admin-reset-password").addEventListener("submit", 
 // --- PWA Installation & Service Worker ---
 
 let deferredInstallPrompt = null;
-let lastInstallTrigger = null;
 const installBtn = document.getElementById("install-app-btn");
 const loginInstallBtn = document.getElementById("login-install-btn");
 
@@ -2056,45 +2299,42 @@ function syncInstallButtons() {
 }
 
 function openInstallModal(triggerEl = null) {
-  lastInstallTrigger = triggerEl || document.activeElement;
   const stepsEl = document.getElementById("install-modal-steps");
   const ua = navigator.userAgent || "";
   const isIOS = /iPhone|iPad|iPod/i.test(ua);
   const isAndroid = /Android/i.test(ua);
 
   if (isIOS) {
-    stepsEl.innerHTML = `<p>Install <strong>RepChecker</strong> on your iPhone or iPad for full-screen offline access:</p>
+    stepsEl.innerHTML = `<p>Install <strong>RepresentativeChecker</strong> as a standalone iOS Web App:</p>
       <ol>
-        <li>Open this page in <strong>Safari</strong>.</li>
-        <li>Tap the <strong>Share</strong> icon (square with upward arrow) at the bottom bar.</li>
-        <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+        <li>Open this URL in <strong>Safari</strong>.</li>
+        <li>Tap the <strong>Share</strong> icon (square with upward arrow).</li>
+        <li>Tap <strong>Add to Home Screen</strong>, verify <em>Open as Web App</em> is enabled, and tap <strong>Add</strong>.</li>
       </ol>`;
   } else if (isAndroid) {
-    stepsEl.innerHTML = `<p>Install <strong>RepChecker</strong> on your Android home screen:</p>
+    stepsEl.innerHTML = `<p>Install <strong>RepresentativeChecker</strong> as a standalone Android Web App (not just a bookmark):</p>
       <ol>
-        <li>Tap the browser menu <strong>⋮</strong> in the top-right corner of Chrome.</li>
-        <li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
-        <li>Confirm <strong>Install</strong> to launch it like a native app.</li>
+        <li>Open this URL in <strong>Google Chrome</strong> over HTTPS.</li>
+        <li>Tap Chrome menu <strong>⋮ → Install app</strong> (or accept the <strong>Install RepChecker</strong> prompt).</li>
+        <li>Note: If Chrome only shows <em>Add to Home screen</em>, the browser is waiting for a trusted HTTPS certificate or a brief engagement check.</li>
       </ol>`;
   } else {
-    stepsEl.innerHTML = `<p>Install <strong>RepChecker</strong> as a standalone desktop or mobile app:</p>
+    stepsEl.innerHTML = `<p>Install <strong>RepresentativeChecker</strong> as a standalone desktop Web App:</p>
       <ol>
-        <li>Look for the <strong>Install</strong> icon on the right side of your browser address bar (Chrome / Edge / Brave).</li>
-        <li>Or open browser menu <strong>⋮ → Cast, save, and share → Install RepChecker</strong>.</li>
+        <li>Open in a Chromium browser (<strong>Chrome, Edge, or Brave</strong>) over trusted HTTPS.</li>
+        <li>Click the <strong>Install</strong> icon in the address bar, or open menu <strong>⋮ → Cast, save, and share → Install RepresentativeChecker</strong>.</li>
       </ol>`;
   }
 
-  document.getElementById("install-modal").classList.remove("hidden");
-  document.getElementById("done-install-modal")?.focus();
+  openModalDialog(
+    document.getElementById("install-modal"),
+    document.getElementById("done-install-modal"),
+    triggerEl
+  );
 }
 
 function closeInstallModal() {
-  const modal = document.getElementById("install-modal");
-  if (modal && !modal.classList.contains("hidden")) {
-    modal.classList.add("hidden");
-    lastInstallTrigger?.focus?.();
-    lastInstallTrigger = null;
-  }
+  closeModalDialog(document.getElementById("install-modal"));
 }
 
 document.getElementById("close-install-modal")?.addEventListener("click", closeInstallModal);
@@ -2152,10 +2392,14 @@ window.addEventListener("offline", () => {
 window.addEventListener("online", async () => {
   const ok = await checkServerHealth();
   if (!ok) return;
-  if (!state.user) {
-    await initSession();
-  } else if (state.user.role === "rep") {
-    await syncOfflineClaims();
+  try {
+    if (!state.user) {
+      await initSession();
+    } else if (state.user.role === "rep") {
+      await syncOfflineClaims();
+    }
+  } catch {
+    // Connectivity errors are already surfaced via banner/toasts
   }
 });
 

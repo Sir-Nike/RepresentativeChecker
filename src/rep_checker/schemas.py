@@ -105,13 +105,13 @@ class DeliveryCreate(BaseModel):
     rep_id: int
     doctor_id: int
     medicine_id: int
-    sample_count: int = Field(..., ge=0)
+    sample_count: int = Field(..., ge=0, le=1_000_000)
     date: date
 
 
 class BatchMedicineItem(BaseModel):
     medicine_id: int
-    sample_count: int = Field(..., ge=0)
+    sample_count: int = Field(..., ge=0, le=1_000_000)
 
 
 class RequirementBatchCreate(BaseModel):

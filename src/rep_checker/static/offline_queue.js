@@ -28,18 +28,26 @@
       const finish = (cb, value) => {
         if (settled) return;
         settled = true;
-        db.close();
+        try {
+          db.close();
+        } catch {
+          // Ignore close errors if connection is already closing
+        }
         cb(value);
       };
-      const tx = db.transaction(STORE_NAME, mode);
-      const store = tx.objectStore(STORE_NAME);
-      const result = fn(store);
-      tx.oncomplete = () =>
-        finish(resolve, result && result.result !== undefined ? result.result : result);
-      tx.onerror = () =>
-        finish(reject, tx.error || new Error("Offline queue transaction failed"));
-      tx.onabort = () =>
-        finish(reject, tx.error || new Error("Offline queue transaction aborted"));
+      try {
+        const tx = db.transaction(STORE_NAME, mode);
+        const store = tx.objectStore(STORE_NAME);
+        const result = fn(store);
+        tx.oncomplete = () =>
+          finish(resolve, result && "result" in result ? result.result : result);
+        tx.onerror = () =>
+          finish(reject, tx.error || new Error("Offline queue transaction failed"));
+        tx.onabort = () =>
+          finish(reject, tx.error || new Error("Offline queue transaction aborted"));
+      } catch (err) {
+        finish(reject, err);
+      }
     });
   }
 

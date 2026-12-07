@@ -1,4 +1,4 @@
-const CACHE_NAME = "repchecker-shell-v8";
+const CACHE_NAME = "repchecker-shell-v9";
 const SHELL_ASSETS = [
   "/",
   "/static/styles.css",
@@ -7,8 +7,17 @@ const SHELL_ASSETS = [
   "/static/icon.svg",
   "/static/icon-192.png",
   "/static/icon-512.png",
+  "/static/icon-maskable-192.png",
+  "/static/icon-maskable-512.png",
   "/manifest.webmanifest",
 ];
+
+function offlineFallback() {
+  return new Response("Offline", {
+    status: 503,
+    headers: { "Content-Type": "text/plain" },
+  });
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -19,15 +28,17 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -53,11 +64,15 @@ self.addEventListener("fetch", (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("/", copy));
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put("/", copy))
+            );
           }
           return response;
         })
-        .catch(() => caches.match("/"))
+        .catch(() =>
+          caches.match("/").then((cached) => cached || offlineFallback())
+        )
     );
     return;
   }
@@ -68,10 +83,14 @@ self.addEventListener("fetch", (event) => {
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+          );
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(() =>
+        caches.match(request).then((cached) => cached || offlineFallback())
+      )
   );
 });

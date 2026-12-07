@@ -147,6 +147,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_claims_active_req
     WHERE status IN ('pending', 'approved');
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_bucket ON login_attempts(bucket_key, attempted_at);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_attempted_at ON login_attempts(attempted_at);
 CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(lower(email));
 CREATE INDEX IF NOT EXISTS idx_bug_reports_status ON bug_reports(status);
 """
@@ -294,6 +295,7 @@ PG_SCHEMA_STATEMENTS: tuple[str, ...] = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)",
     "CREATE INDEX IF NOT EXISTS idx_login_attempts_bucket ON login_attempts(bucket_key, attempted_at)",
+    "CREATE INDEX IF NOT EXISTS idx_login_attempts_attempted_at ON login_attempts(attempted_at)",
     "CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(lower(email))",
     "CREATE INDEX IF NOT EXISTS idx_bug_reports_status ON bug_reports(status)",
 )

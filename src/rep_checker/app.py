@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import json
@@ -277,12 +276,18 @@ def create_app(
         response: Response,
     ) -> dict[str, Any]:
         client_ip = request.client.host if request.client else "unknown"
-        bucket_key = f"{client_ip}:{payload.email.strip().lower()}"
+        email_key = payload.email.strip().lower()
+        pair_bucket = f"{client_ip}:{email_key}"
+        email_bucket = f"email:{email_key}"
+        ip_bucket = f"ip:{client_ip}"
 
-        if db.check_login_rate_limit(
-            bucket_key,
+        if db.check_login_rate_limits(
+            (
+                (pair_bucket, rate_limit_max),
+                (email_bucket, rate_limit_max * 2),
+                (ip_bucket, rate_limit_max * 10),
+            ),
             window_seconds=rate_limit_window,
-            max_attempts=rate_limit_max,
         ):
             raise HTTPException(
                 status_code=429,
@@ -292,10 +297,10 @@ def create_app(
         try:
             user = db.authenticate_user(payload.email, payload.password)
         except AuthError:
-            db.record_login_failure(bucket_key)
+            db.record_login_failures((pair_bucket, email_bucket, ip_bucket))
             raise
 
-        db.clear_login_failures(bucket_key)
+        db.clear_login_failures(pair_bucket, email_bucket)
         token = db.create_session(user["id"], ttl_hours=settings.session_ttl_hours)
         response.set_cookie(
             key=SESSION_COOKIE,
@@ -781,10 +786,8 @@ def create_app(
         rep_id: int, date_from: date | None, date_to: date | None
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         _validate_date_range(date_from, date_to)
-        rep, reqs, tras = await asyncio.gather(
-            run_in_threadpool(db.get_representative, rep_id),
-            run_in_threadpool(db.list_requirements, rep_id, date_from, date_to),
-            run_in_threadpool(db.list_transactions, rep_id, date_from, date_to),
+        rep, reqs, tras = await run_in_threadpool(
+            db.get_rep_report_inputs, rep_id, date_from, date_to
         )
         return rep, build_compliance_report(rep, reqs, tras)
 
@@ -795,10 +798,8 @@ def create_app(
         _manager: dict[str, Any] = Depends(require_manager),
     ) -> list[dict[str, Any]]:
         _validate_date_range(date_from, date_to)
-        reps, all_reqs, all_tras = await asyncio.gather(
-            run_in_threadpool(db.list_representatives),
-            run_in_threadpool(db.list_requirements, None, date_from, date_to),
-            run_in_threadpool(db.list_transactions, None, date_from, date_to),
+        reps, all_reqs, all_tras = await run_in_threadpool(
+            db.list_all_report_inputs, date_from, date_to
         )
         reqs_by_rep: dict[int, list[dict[str, Any]]] = defaultdict(list)
         for req in all_reqs:
@@ -1059,5 +1060,5 @@ def run() -> None:
         workers=worker_count,
         reload=False,
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        forwarded_allow_ips=settings.forwarded_allow_ips,
     )
