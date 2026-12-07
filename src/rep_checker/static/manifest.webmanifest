@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "RepresentativeChecker",
   "short_name": "RepChecker",
   "description": "Field medical representative sample delivery verification, GPS audit, and compliance tracking.",

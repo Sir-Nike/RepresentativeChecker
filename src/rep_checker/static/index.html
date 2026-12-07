@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#ad3189" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="RepChecker" />
@@ -75,6 +76,11 @@
         </div>
         <button type="submit" class="btn btn-primary btn-block">Sign In</button>
       </form>
+
+      <button type="button" id="login-install-btn" class="btn btn-secondary btn-block hidden" style="margin-top:12px">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Install RepChecker App</span>
+      </button>
     </div>
   </main>
 
@@ -143,15 +149,15 @@
       </div>
 
       <div class="sidebar-footer">
-        <button type="button" id="open-password-modal-btn" class="btn btn-secondary btn-sm">
+        <button type="button" id="open-password-modal-btn" class="btn btn-secondary btn-sm" aria-label="Change password" title="Change password">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <span>Change password</span>
         </button>
-        <button type="button" id="open-bug-modal-btn" class="btn btn-secondary btn-sm">
+        <button type="button" id="open-bug-modal-btn" class="btn btn-secondary btn-sm" aria-label="Report a bug" title="Report a bug">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
           <span>Report a bug</span>
         </button>
-        <button type="button" id="install-app-btn" class="btn btn-secondary btn-sm hidden">
+        <button type="button" id="install-app-btn" class="btn btn-secondary btn-sm hidden" aria-label="Install app" title="Install app">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span>Install app</span>
         </button>
@@ -725,6 +731,22 @@
           <button type="submit" class="btn btn-primary">Reset password</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Install Web App Modal (iOS / Android / Desktop guidance) -->
+  <div id="install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2 id="install-modal-title">Install RepChecker App</h2>
+        <button type="button" id="close-install-modal" class="icon-btn" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="install-modal-steps" class="install-steps"></div>
+      <div class="modal-footer">
+        <button type="button" id="done-install-modal" class="btn btn-primary">Got it</button>
+      </div>
     </div>
   </div>
 

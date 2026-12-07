@@ -896,6 +896,8 @@ def test_health_and_offline_warning_assets(tmp_path):
     assert 'id="connection-retry-btn"' in index_resp.text
     assert 'id="password-modal"' in index_resp.text
     assert 'id="reset-password-modal"' in index_resp.text
+    assert 'id="install-modal"' in index_resp.text
+    assert 'id="login-install-btn"' in index_resp.text
     assert 'id="export-report-csv-btn"' in index_resp.text
     assert 'id="open-password-modal-btn"' in index_resp.text
     assert 'src="/static/offline_queue.js"' in index_resp.text
@@ -920,7 +922,7 @@ def test_health_and_offline_warning_assets(tmp_path):
 
     sw_resp = client.get("/sw.js")
     assert sw_resp.status_code == 200
-    assert "repchecker-shell-v7" in sw_resp.text
+    assert "repchecker-shell-v8" in sw_resp.text
     assert "/static/offline_queue.js" in sw_resp.text
     assert 'url.pathname.startsWith("/api/")' in sw_resp.text
 

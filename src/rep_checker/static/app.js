@@ -1407,6 +1407,7 @@ document.addEventListener("keydown", (event) => {
     closeBugModal();
     closePasswordModal();
     closeResetPasswordModal();
+    closeInstallModal();
     closeLightbox();
     closeConfirm(false);
   }
@@ -2038,31 +2039,102 @@ document.getElementById("form-admin-reset-password").addEventListener("submit", 
 // --- PWA Installation & Service Worker ---
 
 let deferredInstallPrompt = null;
+let lastInstallTrigger = null;
 const installBtn = document.getElementById("install-app-btn");
+const loginInstallBtn = document.getElementById("login-install-btn");
+
+function isRunningStandalone() {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches || Boolean(window.navigator.standalone)
+  );
+}
+
+function syncInstallButtons() {
+  const show = !isRunningStandalone();
+  if (installBtn) installBtn.classList.toggle("hidden", !show);
+  if (loginInstallBtn) loginInstallBtn.classList.toggle("hidden", !show);
+}
+
+function openInstallModal(triggerEl = null) {
+  lastInstallTrigger = triggerEl || document.activeElement;
+  const stepsEl = document.getElementById("install-modal-steps");
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+
+  if (isIOS) {
+    stepsEl.innerHTML = `<p>Install <strong>RepChecker</strong> on your iPhone or iPad for full-screen offline access:</p>
+      <ol>
+        <li>Open this page in <strong>Safari</strong>.</li>
+        <li>Tap the <strong>Share</strong> icon (square with upward arrow) at the bottom bar.</li>
+        <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+      </ol>`;
+  } else if (isAndroid) {
+    stepsEl.innerHTML = `<p>Install <strong>RepChecker</strong> on your Android home screen:</p>
+      <ol>
+        <li>Tap the browser menu <strong>⋮</strong> in the top-right corner of Chrome.</li>
+        <li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+        <li>Confirm <strong>Install</strong> to launch it like a native app.</li>
+      </ol>`;
+  } else {
+    stepsEl.innerHTML = `<p>Install <strong>RepChecker</strong> as a standalone desktop or mobile app:</p>
+      <ol>
+        <li>Look for the <strong>Install</strong> icon on the right side of your browser address bar (Chrome / Edge / Brave).</li>
+        <li>Or open browser menu <strong>⋮ → Cast, save, and share → Install RepChecker</strong>.</li>
+      </ol>`;
+  }
+
+  document.getElementById("install-modal").classList.remove("hidden");
+  document.getElementById("done-install-modal")?.focus();
+}
+
+function closeInstallModal() {
+  const modal = document.getElementById("install-modal");
+  if (modal && !modal.classList.contains("hidden")) {
+    modal.classList.add("hidden");
+    lastInstallTrigger?.focus?.();
+    lastInstallTrigger = null;
+  }
+}
+
+document.getElementById("close-install-modal")?.addEventListener("click", closeInstallModal);
+document.getElementById("done-install-modal")?.addEventListener("click", closeInstallModal);
+document.getElementById("install-modal")?.addEventListener("click", (e) => {
+  if (e.target.id === "install-modal") closeInstallModal();
+});
+
+async function handleInstallClick(event) {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    if (outcome === "accepted") {
+      if (installBtn) installBtn.classList.add("hidden");
+      if (loginInstallBtn) loginInstallBtn.classList.add("hidden");
+      showToast("RepChecker installed on your device.");
+    }
+    return;
+  }
+  openInstallModal(event.currentTarget);
+}
 
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
   deferredInstallPrompt = event;
-  if (installBtn) installBtn.classList.remove("hidden");
+  syncInstallButtons();
 });
 
-if (installBtn) {
-  installBtn.addEventListener("click", async () => {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    const { outcome } = await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    installBtn.classList.add("hidden");
-    if (outcome === "accepted") {
-      showToast("RepChecker installed on your device.");
-    }
-  });
-}
+installBtn?.addEventListener("click", handleInstallClick);
+loginInstallBtn?.addEventListener("click", handleInstallClick);
 
 window.addEventListener("appinstalled", () => {
   deferredInstallPrompt = null;
+  closeInstallModal();
   if (installBtn) installBtn.classList.add("hidden");
+  if (loginInstallBtn) loginInstallBtn.classList.add("hidden");
 });
+
+syncInstallButtons();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
