@@ -37,7 +37,8 @@ A full-stack **FastAPI + PostgreSQL** installable Progressive Web App (PWA) for 
 │   ├── schemas.py      # Pydantic request/response models (single & batch requirements)
 │   └── static/         # Responsive PWA frontend (HTML, CSS, JS, manifest, service worker, icons)
 ├── tests/              # Unit, RBAC, geolocation, PWA, and end-to-end API tests
-├── docker-compose.yml  # PostgreSQL 16 + multi-worker FastAPI deployment
+├── docker-compose.yml  # PostgreSQL 16 + FastAPI + Caddy HTTPS reverse proxy
+├── Caddyfile           # Automatic HTTPS reverse proxy configuration
 ├── Dockerfile          # Non-root production container
 ├── pyproject.toml
 └── .env.example
@@ -45,14 +46,14 @@ A full-stack **FastAPI + PostgreSQL** installable Progressive Web App (PWA) for 
 
 ## Quick Start
 
-### Option 1: Docker Compose with PostgreSQL 16 (Recommended)
+### Option 1: Docker Compose with PostgreSQL 16 + HTTPS Reverse Proxy (Recommended)
 
 ```bash
-cp .env.example .env   # set strong ADMIN_PASSWORD and POSTGRES_PASSWORD
+cp .env.example .env   # keep or customize credentials; SECURE_COOKIES=true by default
 docker compose up --build -d
 ```
 
-Open **`http://localhost:8000`** and sign in with the default admin account (`admin` / `admin123`, or your `.env` credentials).
+Open **`https://localhost`** (served via Caddy HTTPS reverse proxy with `SECURE_COOKIES=true` and HSTS enabled; accept the local self-signed dev cert on `localhost`, or set `SITE_ADDRESS=your.domain.com` in `.env` for automatic Let's Encrypt) and sign in with the default admin account (`admin` / `admin123`, or your `.env` credentials).
 
 ### Option 2: Local Development (Python + Virtualenv)
 
@@ -81,6 +82,14 @@ rep-checker
 ```bash
 pytest -v
 ruff check .
+```
+
+To run the full browser E2E suite (Playwright + Chromium, including offline Service Worker & server-down tests):
+
+```bash
+uv pip install -e ".[dev,e2e]"
+playwright install chromium
+pytest -v -m e2e
 ```
 
 ## Configuration

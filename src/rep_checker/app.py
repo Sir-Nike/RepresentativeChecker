@@ -876,4 +876,6 @@ def run() -> None:
         port=settings.port,
         workers=worker_count,
         reload=False,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
     )
