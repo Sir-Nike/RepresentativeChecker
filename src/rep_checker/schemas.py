@@ -9,20 +9,25 @@ from pydantic import BaseModel, Field
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1, max_length=80)
+    email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=1, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=4, max_length=128)
 
 
 class UserOut(BaseModel):
     id: int
-    username: str
+    email: str
     role: Literal["admin", "manager", "rep"]
     rep_id: int | None = None
     rep_name: str | None = None
 
 
 class UserCreate(BaseModel):
-    username: str = Field(..., min_length=1, max_length=80)
+    email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=4, max_length=128)
     role: Literal["admin", "manager", "rep"]
     rep_id: int | None = None
@@ -79,7 +84,7 @@ class DoctorOut(BaseModel):
 class RepresentativeCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     location_id: int
-    username: str | None = Field(default=None, max_length=80)
+    email: str | None = Field(default=None, max_length=254)
     password: str | None = Field(default=None, max_length=128)
 
 
@@ -89,7 +94,7 @@ class RepresentativeOut(BaseModel):
     name: str
     location_id: int
     location_name: str
-    username: str | None = None
+    email: str | None = None
 
 
 class DeliveryCreate(BaseModel):
@@ -168,7 +173,7 @@ class ClaimOut(BaseModel):
     location_status: Literal["verified", "out_of_range", "unverified"] = "unverified"
     status: Literal["pending", "approved", "rejected"]
     review_notes: str
-    reviewed_by_username: str | None = None
+    reviewed_by_email: str | None = None
     reviewed_at: str | None = None
     transaction_id: int | None = None
     transaction_code: str | None = None
@@ -184,7 +189,7 @@ class BugReportOut(BaseModel):
     id: int
     code: str
     user_id: int | None = None
-    reporter_username: str
+    reporter_email: str
     reporter_role: str
     device_info: str
     surface: Literal["app", "website"]

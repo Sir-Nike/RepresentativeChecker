@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from rep_checker.app import create_app
 
 
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    res = client.post("/api/auth/login", json={"username": username, "password": password})
+def _login(client: TestClient, email: str, password: str) -> dict[str, str]:
+    res = client.post("/api/auth/login", json={"email": email, "password": password})
     assert res.status_code == 200
     token = res.json()["token"]
     return {"Authorization": f"Bearer {token}"}
@@ -22,8 +22,8 @@ def test_full_manager_and_rep_verification_workflow(tmp_path):
     assert client.get("/").status_code == 200
     assert client.get("/api/locations").status_code == 401
 
-    # Sign in as default manager
-    mgr_headers = _login(client, "admin", "admin123")
+    # Sign in as default admin
+    mgr_headers = _login(client, "admin@repchecker.local", "N3w!rim3d")
 
     loc = client.post("/api/locations", json={"name": "Central"}, headers=mgr_headers).json()
     med = client.post("/api/medicines", json={"name": "Aspirin"}, headers=mgr_headers).json()
@@ -37,12 +37,12 @@ def test_full_manager_and_rep_verification_workflow(tmp_path):
         json={
             "name": "Wilson",
             "location_id": loc["id"],
-            "username": "wilson",
+            "email": "wilson@example.com",
             "password": "secret",
         },
         headers=mgr_headers,
     ).json()
-    assert rep["username"] == "wilson"
+    assert rep["email"] == "wilson@example.com"
 
     # Manager assigns a requirement
     req_res = client.post(
@@ -65,7 +65,7 @@ def test_full_manager_and_rep_verification_workflow(tmp_path):
     assert report_before["summary"]["missing"] == 1
 
     # Sign in as Representative
-    rep_headers = _login(client, "wilson", "secret")
+    rep_headers = _login(client, "wilson@example.com", "secret")
 
     # RBAC: rep cannot access manager-only routes
     assert client.get("/api/locations", headers=rep_headers).status_code == 403
@@ -180,7 +180,9 @@ def test_security_hardening(tmp_path):
     assert "content-security-policy" in home.headers
 
     # Session tokens are stored hashed (SHA3-256), never in plaintext
-    login_res = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    login_res = client.post(
+        "/api/auth/login", json={"email": "admin@repchecker.local", "password": "N3w!rim3d"}
+    )
     raw_token = login_res.json()["token"]
     with app.state.db.connect() as con:
         stored_tokens = [r["token"] for r in con.execute("SELECT token FROM sessions").fetchall()]
@@ -197,7 +199,12 @@ def test_security_hardening(tmp_path):
     ).json()
     rep = client.post(
         "/api/representatives",
-        json={"name": "Rep1", "location_id": loc["id"], "username": "rep1", "password": "pw123"},
+        json={
+            "name": "Rep1",
+            "location_id": loc["id"],
+            "email": "rep1@example.com",
+            "password": "pw123",
+        },
         headers=mgr_headers,
     ).json()
     req = client.post(
@@ -211,7 +218,7 @@ def test_security_hardening(tmp_path):
         },
         headers=mgr_headers,
     ).json()
-    rep_headers = _login(client, "rep1", "pw123")
+    rep_headers = _login(client, "rep1@example.com", "pw123")
     spoofed = client.post(
         "/api/rep/claims",
         data={
@@ -226,9 +233,13 @@ def test_security_hardening(tmp_path):
 
     # Login rate limiter triggers 429 after 10 failed attempts
     for _ in range(10):
-        res = client.post("/api/auth/login", json={"username": "rep1", "password": "wrong"})
+        res = client.post(
+            "/api/auth/login", json={"email": "rep1@example.com", "password": "wrong"}
+        )
         assert res.status_code == 401
-    blocked = client.post("/api/auth/login", json={"username": "rep1", "password": "wrong"})
+    blocked = client.post(
+        "/api/auth/login", json={"email": "rep1@example.com", "password": "wrong"}
+    )
     assert blocked.status_code == 429
 
 
@@ -239,7 +250,7 @@ def test_device_geolocation_verification(tmp_path):
     home = client.get("/")
     assert "geolocation=(self)" in home.headers["permissions-policy"]
 
-    mgr_headers = _login(client, "admin", "admin123")
+    mgr_headers = _login(client, "admin@repchecker.local", "N3w!rim3d")
 
     # City location with center coordinates (Bengaluru)
     loc = client.post(
@@ -274,7 +285,7 @@ def test_device_geolocation_verification(tmp_path):
         json={
             "name": "Kiran",
             "location_id": loc["id"],
-            "username": "kiran",
+            "email": "kiran@example.com",
             "password": "pw123",
         },
         headers=mgr_headers,
@@ -314,7 +325,7 @@ def test_device_geolocation_verification(tmp_path):
         headers=mgr_headers,
     ).json()
 
-    rep_headers = _login(client, "kiran", "pw123")
+    rep_headers = _login(client, "kiran@example.com", "pw123")
     png_bytes = b"\x89PNG\r\n\x1a\nfake"
 
     # 1. On-site GPS near Dr. Mehta's clinic (~0.15 km away) -> verified
@@ -451,7 +462,9 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
     client = TestClient(app)
 
     # Default admin account has role='admin'
-    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    admin_login = client.post(
+        "/api/auth/login", json={"email": "admin@repchecker.local", "password": "N3w!rim3d"}
+    )
     assert admin_login.status_code == 200
     assert admin_login.json()["user"]["role"] == "admin"
     admin_hdr = {"Authorization": f"Bearer {admin_login.json()['token']}"}
@@ -471,7 +484,7 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
         json={
             "name": "Rohan",
             "location_id": loc["id"],
-            "username": "rohan",
+            "email": "rohan@example.com",
             "password": "pw123",
         },
         headers=admin_hdr,
@@ -479,20 +492,20 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
 
     m1_res = client.post(
         "/api/users",
-        json={"username": "manager1", "password": "pw123", "role": "manager"},
+        json={"email": "manager1@example.com", "password": "pw123", "role": "manager"},
         headers=admin_hdr,
     )
     assert m1_res.status_code == 201
     m2_res = client.post(
         "/api/users",
-        json={"username": "manager2", "password": "pw123", "role": "manager"},
+        json={"email": "manager2@example.com", "password": "pw123", "role": "manager"},
         headers=admin_hdr,
     )
     assert m2_res.status_code == 201
 
-    mgr1_hdr = _login(client, "manager1", "pw123")
-    mgr2_hdr = _login(client, "manager2", "pw123")
-    rep_hdr = _login(client, "rohan", "pw123")
+    mgr1_hdr = _login(client, "manager1@example.com", "pw123")
+    mgr2_hdr = _login(client, "manager2@example.com", "pw123")
+    rep_hdr = _login(client, "rohan@example.com", "pw123")
 
     # Manager CANNOT add or delete doctors, locations, medicines, representatives, or users
     assert client.post("/api/locations", json={"name": "Goa"}, headers=mgr1_hdr).status_code == 403
@@ -529,7 +542,7 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
     assert (
         client.post(
             "/api/users",
-            json={"username": "x", "password": "pw123", "role": "manager"},
+            json={"email": "x@example.com", "password": "pw123", "role": "manager"},
             headers=mgr1_hdr,
         ).status_code
         == 403
@@ -589,7 +602,7 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
     detail = conflict_res.json()["detail"]
     assert "already been given this requirement" in detail
     assert "Rohan" in detail
-    assert "@manager1" in detail
+    assert "manager1@example.com" in detail
 
     # Atomic batch rollback: if one medicine conflicts, none of the batch is inserted
     med4 = client.post("/api/medicines", json={"name": "Ibuprofen"}, headers=admin_hdr).json()
@@ -634,21 +647,26 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
 def test_bug_report_submission_and_admin_inbox(tmp_path):
     app = create_app(db_path=tmp_path / "bug_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app)
-    admin_hdr = _login(client, "admin", "admin123")
+    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
 
     loc = client.post("/api/locations", json={"name": "Kochi"}, headers=admin_hdr).json()
     client.post(
         "/api/representatives",
-        json={"name": "Maya", "location_id": loc["id"], "username": "maya", "password": "pw123"},
+        json={
+            "name": "Maya",
+            "location_id": loc["id"],
+            "email": "maya@example.com",
+            "password": "pw123",
+        },
         headers=admin_hdr,
     )
     client.post(
         "/api/users",
-        json={"username": "mgr_bug", "password": "pw123", "role": "manager"},
+        json={"email": "mgr_bug@example.com", "password": "pw123", "role": "manager"},
         headers=admin_hdr,
     )
-    rep_hdr = _login(client, "maya", "pw123")
-    mgr_hdr = _login(client, "mgr_bug", "pw123")
+    rep_hdr = _login(client, "maya@example.com", "pw123")
+    mgr_hdr = _login(client, "mgr_bug@example.com", "pw123")
 
     # Rep submits bug report from installed app with valid MP4 header
     fake_mp4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00"
@@ -707,7 +725,7 @@ def test_multi_medicine_visit_claims_and_batch_transactions(tmp_path):
 
     app = create_app(db_path=tmp_path / "visit_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app)
-    admin_hdr = _login(client, "admin", "admin123")
+    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
 
     loc = client.post(
         "/api/locations",
@@ -733,10 +751,15 @@ def test_multi_medicine_visit_claims_and_batch_transactions(tmp_path):
     ).json()
     rep = client.post(
         "/api/representatives",
-        json={"name": "Tara", "location_id": loc["id"], "username": "tara", "password": "pw123"},
+        json={
+            "name": "Tara",
+            "location_id": loc["id"],
+            "email": "tara@example.com",
+            "password": "pw123",
+        },
         headers=admin_hdr,
     ).json()
-    rep_hdr = _login(client, "tara", "pw123")
+    rep_hdr = _login(client, "tara@example.com", "pw123")
 
     # 1. Manager records multi-medicine manual delivery via /api/transactions/batch
     tra_batch = client.post(
@@ -871,6 +894,8 @@ def test_health_and_offline_warning_assets(tmp_path):
     assert index_resp.status_code == 200
     assert 'id="connection-banner"' in index_resp.text
     assert 'id="connection-retry-btn"' in index_resp.text
+    assert 'id="password-modal"' in index_resp.text
+    assert 'id="open-password-modal-btn"' in index_resp.text
     assert 'role="alert"' in index_resp.text
 
     js_resp = client.get("/static/app.js")
@@ -887,7 +912,7 @@ def test_health_and_offline_warning_assets(tmp_path):
 
     sw_resp = client.get("/sw.js")
     assert sw_resp.status_code == 200
-    assert "repchecker-shell-v4" in sw_resp.text
+    assert "repchecker-shell-v5" in sw_resp.text
     assert 'url.pathname.startsWith("/api/")' in sw_resp.text
 
 
@@ -897,7 +922,7 @@ def test_db_backed_upload_storage_end_to_end(tmp_path, monkeypatch):
     app = create_app(db_path=tmp_path / "db_uploads.db", upload_dir=upload_dir)
     client = TestClient(app)
 
-    admin_hdr = _login(client, "admin", "admin123")
+    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
     loc = client.post("/api/locations", json={"name": "Surat"}, headers=admin_hdr).json()
     doc = client.post(
         "/api/doctors", json={"name": "Patel", "location_id": loc["id"]}, headers=admin_hdr
@@ -905,7 +930,12 @@ def test_db_backed_upload_storage_end_to_end(tmp_path, monkeypatch):
     med = client.post("/api/medicines", json={"name": "Zincovit"}, headers=admin_hdr).json()
     rep = client.post(
         "/api/representatives",
-        json={"name": "Neha", "location_id": loc["id"], "username": "neha", "password": "pw123"},
+        json={
+            "name": "Neha",
+            "location_id": loc["id"],
+            "email": "neha@example.com",
+            "password": "pw123",
+        },
         headers=admin_hdr,
     ).json()
     req = client.post(
@@ -920,7 +950,7 @@ def test_db_backed_upload_storage_end_to_end(tmp_path, monkeypatch):
         headers=admin_hdr,
     ).json()
 
-    rep_hdr = _login(client, "neha", "pw123")
+    rep_hdr = _login(client, "neha@example.com", "pw123")
     png_bytes = b"\x89PNG\r\n\x1a\ndb-persisted-proof"
     claim_res = client.post(
         "/api/rep/claims",
@@ -965,3 +995,86 @@ def test_db_backed_upload_storage_end_to_end(tmp_path, monkeypatch):
     assert att_res.status_code == 200
     assert att_res.content == bug_bytes
     assert att_res.headers["content-security-policy"] == "sandbox"
+
+
+def test_change_password_all_three_roles_and_email_validation(tmp_path):
+    app = create_app(db_path=tmp_path / "pw_test.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    # Admin signs in with updated default password N3w!rim3d
+    admin_hdr = _login(client, "admin@repchecker.local", "N3w!rim3d")
+
+    # Invalid email format is rejected with 400
+    bad_user = client.post(
+        "/api/users",
+        json={"email": "not-an-email", "password": "pw123", "role": "manager"},
+        headers=admin_hdr,
+    )
+    assert bad_user.status_code == 400
+
+    # Create a manager and a representative with email logins
+    loc = client.post("/api/locations", json={"name": "Indore"}, headers=admin_hdr).json()
+    client.post(
+        "/api/users",
+        json={"email": "mgr@example.com", "password": "mgr-old-pw", "role": "manager"},
+        headers=admin_hdr,
+    )
+    client.post(
+        "/api/representatives",
+        json={
+            "name": "Dev",
+            "location_id": loc["id"],
+            "email": "dev@example.com",
+            "password": "rep-old-pw",
+        },
+        headers=admin_hdr,
+    )
+
+    # All three roles can change their password; other sessions are revoked while active stays valid
+    for email, old_pw, new_pw in [
+        ("admin@repchecker.local", "N3w!rim3d", "AdminUpdated!9"),
+        ("mgr@example.com", "mgr-old-pw", "MgrUpdated!9"),
+        ("dev@example.com", "rep-old-pw", "RepUpdated!9"),
+    ]:
+        active_hdr = _login(client, email, old_pw)
+        stale_hdr = _login(client, email, old_pw)
+
+        wrong = client.post(
+            "/api/auth/change-password",
+            json={"current_password": "wrong-password", "new_password": new_pw},
+            headers=active_hdr,
+        )
+        assert wrong.status_code == 401
+
+        ok = client.post(
+            "/api/auth/change-password",
+            json={"current_password": old_pw, "new_password": new_pw},
+            headers=active_hdr,
+        )
+        assert ok.status_code == 204
+
+        # Current session stays valid; other sessions are revoked; old password rejected
+        assert client.get("/api/auth/me", headers=active_hdr).status_code == 200
+        assert client.get("/api/auth/me", headers=stale_hdr).status_code == 401
+        assert (
+            client.post("/api/auth/login", json={"email": email, "password": old_pw}).status_code
+            == 401
+        )
+        relogin_hdr = _login(client, email, new_pw)
+        assert client.get("/api/auth/me", headers=relogin_hdr).json()["email"] == email
+
+    # Rate limit triggers 429 after 10 wrong current_password attempts on change-password
+    rep_hdr = _login(client, "dev@example.com", "RepUpdated!9")
+    for _ in range(10):
+        bad_pw = client.post(
+            "/api/auth/change-password",
+            json={"current_password": "wrong", "new_password": "Another!9"},
+            headers=rep_hdr,
+        )
+        assert bad_pw.status_code == 401
+    blocked_pw = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "wrong", "new_password": "Another!9"},
+        headers=rep_hdr,
+    )
+    assert blocked_pw.status_code == 429

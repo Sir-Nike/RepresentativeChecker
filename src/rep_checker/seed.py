@@ -33,15 +33,15 @@ def seed_demo_data() -> None:
         pool_max=settings.db_pool_max,
     )
     try:
-        db.ensure_default_admin(settings.admin_username, settings.admin_password)
+        db.ensure_default_admin(settings.admin_email, settings.admin_password)
 
         if db.list_locations():
             print("Database already contains data; skipping seed to avoid duplicates.")
             return
 
         # 1. Managers
-        mgr1 = db.create_user("manager1", "manager123", "manager")
-        mgr2 = db.create_user("manager2", "manager123", "manager")
+        mgr1 = db.create_user("manager1@repchecker.local", "manager123", "manager")
+        mgr2 = db.create_user("manager2@repchecker.local", "manager123", "manager")
 
         # 2. Cities (Locations with real WGS-84 coordinates & geofence radii)
         city_specs = [
@@ -89,16 +89,18 @@ def seed_demo_data() -> None:
 
         # 5. Representatives (1 per city, each with login credentials)
         rep_specs = [
-            ("Alice Rivera", "Mumbai", "alice", "alice123"),
-            ("Bob Patel", "Bengaluru", "bob", "bob123"),
-            ("Clara Sen", "Delhi", "clara", "clara123"),
-            ("Deepak Menon", "Chennai", "deepak", "deepak123"),
-            ("Eshan Gupta", "Hyderabad", "eshan", "eshan123"),
-            ("Farah Joshi", "Pune", "farah", "farah123"),
+            ("Alice Rivera", "Mumbai", "alice@repchecker.local", "alice123"),
+            ("Bob Patel", "Bengaluru", "bob@repchecker.local", "bob123"),
+            ("Clara Sen", "Delhi", "clara@repchecker.local", "clara123"),
+            ("Deepak Menon", "Chennai", "deepak@repchecker.local", "deepak123"),
+            ("Eshan Gupta", "Hyderabad", "eshan@repchecker.local", "eshan123"),
+            ("Farah Joshi", "Pune", "farah@repchecker.local", "farah123"),
         ]
         reps = {
-            user: db.create_representative(name, locs[city]["id"], username=user, password=pw)
-            for name, city, user, pw in rep_specs
+            email.split("@", 1)[0]: db.create_representative(
+                name, locs[city]["id"], email=email, password=pw
+            )
+            for name, city, email, pw in rep_specs
         }
 
         today = date.today()
@@ -316,7 +318,7 @@ def seed_demo_data() -> None:
         # 8. Sample Bug Reports for the Admin Inbox
         db.create_bug_report(
             user_id=None,
-            reporter_username="alice",
+            reporter_email="alice@repchecker.local",
             reporter_role="rep",
             device_info="Android Chrome (390x844)",
             surface="app",
@@ -327,7 +329,7 @@ def seed_demo_data() -> None:
         )
         db.create_bug_report(
             user_id=mgr1["id"],
-            reporter_username="manager1",
+            reporter_email="manager1@repchecker.local",
             reporter_role="manager",
             device_info="Linux Chrome (1440x900)",
             surface="website",
@@ -335,14 +337,18 @@ def seed_demo_data() -> None:
         )
 
         # Keep unused references clear
-        _ = (alice_req_unclaimed, clara_req_missing)
+        _ = (alice_req_unclaimed, clara_req_missing, mgr2)
 
         print("Demo database seeded successfully!")
         print("Accounts:")
-        print(f"  Admin:    {settings.admin_username} / {settings.admin_password}")
-        print("  Managers: manager1 / manager123, manager2 / manager123")
+        print(f"  Admin:    {settings.admin_email} / {settings.admin_password}")
         print(
-            "  Reps:     alice / alice123, bob / bob123, clara / clara123, deepak / deepak123, eshan / eshan123, farah / farah123"
+            "  Managers: manager1@repchecker.local / manager123, manager2@repchecker.local / manager123"
+        )
+        print(
+            "  Reps:     alice@repchecker.local / alice123, bob@repchecker.local / bob123, "
+            "clara@repchecker.local / clara123, deepak@repchecker.local / deepak123, "
+            "eshan@repchecker.local / eshan123, farah@repchecker.local / farah123"
         )
     except ConflictError as exc:
         print(f"Seed skipped due to existing data: {exc}")

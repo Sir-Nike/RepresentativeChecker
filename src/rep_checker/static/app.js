@@ -424,10 +424,10 @@ function renderManagerDirectory() {
     (d) => match(d.name) || match(d.code) || match(d.location_name)
   );
   const reps = state.representatives.filter(
-    (r) => match(r.name) || match(r.code) || match(r.location_name) || match(r.username)
+    (r) => match(r.name) || match(r.code) || match(r.location_name) || match(r.email)
   );
   const users = state.users.filter(
-    (u) => match(u.username) || match(u.role) || match(u.rep_name)
+    (u) => match(u.email) || match(u.role) || match(u.rep_name)
   );
 
   document.getElementById("loc-count").textContent = String(locs.length);
@@ -484,7 +484,7 @@ function renderManagerDirectory() {
               <span class="code-badge">${escapeHtml(r.code)}</span>
               <strong>${escapeHtml(r.name)}</strong>
               <span class="muted">${escapeHtml(r.location_name)}</span>
-              ${r.username ? `<span class="pill pill-info">@${escapeHtml(r.username)}</span>` : `<span class="pill pill-neutral">No login</span>`}
+              ${r.email ? `<span class="pill pill-info">${escapeHtml(r.email)}</span>` : `<span class="pill pill-neutral">No login</span>`}
             </span>
             <button class="btn btn-danger-ghost" data-action="delete" data-resource="representatives" data-id="${r.id}" data-label="${escapeHtml(r.name)}">Delete</button>
           </li>`
@@ -497,13 +497,13 @@ function renderManagerDirectory() {
         .map(
           (u) => `<li>
             <span class="entity-primary">
-              <strong>@${escapeHtml(u.username)}</strong>
+              <strong>${escapeHtml(u.email)}</strong>
               <span class="pill ${u.role === "admin" ? "pill-ok" : u.role === "manager" ? "pill-info" : "pill-neutral"}">${escapeHtml(u.role)}</span>
               ${u.rep_name ? `<span class="muted">Linked to ${escapeHtml(u.rep_name)}</span>` : ""}
             </span>
             ${
               u.id !== state.user.id
-                ? `<button class="btn btn-danger-ghost" data-action="delete" data-resource="users" data-id="${u.id}" data-label="@${escapeHtml(u.username)}">Delete</button>`
+                ? `<button class="btn btn-danger-ghost" data-action="delete" data-resource="users" data-id="${u.id}" data-label="${escapeHtml(u.email)}">Delete</button>`
                 : `<span class="muted">Signed in</span>`
             }
           </li>`
@@ -518,7 +518,7 @@ function renderManagerDirectory() {
   populateSelect(document.getElementById("report-rep-select"), state.representatives, (r) => `${r.code} - ${r.name} (${r.location_name})`, "No representatives");
   populateSelect(
     document.getElementById("user-rep-select"),
-    state.representatives.filter((r) => !r.username),
+    state.representatives.filter((r) => !r.email),
     (r) => `${r.code} - ${r.name}`,
     "All reps have accounts"
   );
@@ -672,7 +672,7 @@ function renderManagerClaims() {
             </div>`
           : `<div class="review-bar" style="justify-content:space-between">
               <span class="muted">
-                Reviewed by <strong>@${escapeHtml(c.reviewed_by_username || "manager")}</strong>${c.review_notes ? `: "${escapeHtml(c.review_notes)}"` : ""}
+                Reviewed by <strong>${escapeHtml(c.reviewed_by_email || "manager")}</strong>${c.review_notes ? `: "${escapeHtml(c.review_notes)}"` : ""}
               </span>
               ${c.transaction_code ? `<span class="code-badge">Logged ${escapeHtml(c.transaction_code)}</span>` : ""}
             </div>`;
@@ -817,7 +817,7 @@ function renderBugReports() {
               <span class="code-badge">${escapeHtml(b.code)}</span>
               <span class="pill ${cls}">${label}</span>
               <span class="pill pill-info">${surfaceLabel}</span>
-              <span class="claim-heading">@${escapeHtml(b.reporter_username)} (${escapeHtml(b.reporter_role)})</span>
+              <span class="claim-heading">${escapeHtml(b.reporter_email)} (${escapeHtml(b.reporter_role)})</span>
             </div>
             <p class="muted" style="margin:0 0 8px;font-size:12.5px"><strong>Device:</strong> ${escapeHtml(b.device_info)}</p>
             <p style="margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(b.description)}</p>
@@ -1183,8 +1183,8 @@ function showShell(mode) {
     const roleTitles = { admin: "Admin Console", manager: "Manager Console", rep: "Rep Portal" };
     const roleLabels = { admin: "Admin", manager: "Manager", rep: state.user.rep_name };
     document.getElementById("sidebar-role-label").textContent = roleTitles[role] || "Workspace";
-    document.getElementById("user-avatar").textContent = state.user.username.slice(0, 1).toUpperCase();
-    document.getElementById("user-name").textContent = `@${state.user.username}`;
+    document.getElementById("user-avatar").textContent = state.user.email.slice(0, 1).toUpperCase();
+    document.getElementById("user-name").textContent = state.user.email;
     document.getElementById("user-role").textContent = roleLabels[role] || role;
   }
 }
@@ -1292,6 +1292,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeClaimModal();
     closeBugModal();
+    closePasswordModal();
     closeLightbox();
     closeConfirm(false);
   }
@@ -1541,11 +1542,11 @@ bindManagerForm("form-doctor", "/api/doctors", (d) => ({
 bindManagerForm("form-representative", "/api/representatives", (d) => ({
   name: d.name,
   location_id: Number(d.location_id),
-  username: d.username || null,
+  email: d.email || null,
   password: d.password || null,
 }));
 bindManagerForm("form-user", "/api/users", (d) => ({
-  username: d.username,
+  email: d.email,
   password: d.password,
   role: d.role,
   rep_id: d.role === "rep" && d.rep_id ? Number(d.rep_id) : null,
@@ -1728,6 +1729,57 @@ document.getElementById("form-bug").addEventListener("submit", async (event) => 
       if (state.user && state.user.role === "admin") {
         await loadBugReports();
       }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+});
+
+// --- Change Password Modal ---
+
+function openPasswordModal() {
+  document.getElementById("form-change-password").reset();
+  document.getElementById("password-modal").classList.remove("hidden");
+  document.getElementById("pw-current").focus();
+}
+
+function closePasswordModal() {
+  const modal = document.getElementById("password-modal");
+  if (!modal.classList.contains("hidden")) {
+    modal.classList.add("hidden");
+    document.getElementById("open-password-modal-btn")?.focus();
+  }
+}
+
+document.getElementById("open-password-modal-btn").addEventListener("click", openPasswordModal);
+document.getElementById("close-password-modal").addEventListener("click", closePasswordModal);
+document.getElementById("cancel-password-modal").addEventListener("click", closePasswordModal);
+document.getElementById("password-modal").addEventListener("click", (e) => {
+  if (e.target.id === "password-modal") closePasswordModal();
+});
+
+document.getElementById("form-change-password").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const current_password = document.getElementById("pw-current").value;
+  const new_password = document.getElementById("pw-new").value;
+  const confirm_password = document.getElementById("pw-confirm").value;
+
+  if (new_password !== confirm_password) {
+    showToast("New password and confirmation do not match.", "error");
+    return;
+  }
+
+  await withBusy(submitBtn, "Updating...", async () => {
+    try {
+      await api("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password, new_password }),
+      });
+      form.reset();
+      closePasswordModal();
+      showToast("Password updated successfully.");
     } catch (err) {
       showToast(err.message, "error");
     }

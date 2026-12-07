@@ -41,6 +41,7 @@ from rep_checker.db import (
 from rep_checker.schemas import (
     BugReportOut,
     BugReportStatusUpdate,
+    ChangePasswordRequest,
     ClaimOut,
     ClaimReviewRequest,
     DeliveryCreate,
@@ -102,7 +103,7 @@ def create_app(
         pool_min=settings.db_pool_min,
         pool_max=settings.db_pool_max,
     )
-    db.ensure_default_admin(settings.admin_username, settings.admin_password)
+    db.ensure_default_admin(settings.admin_email, settings.admin_password)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -272,7 +273,7 @@ def create_app(
         response: Response,
     ) -> dict[str, Any]:
         client_ip = request.client.host if request.client else "unknown"
-        bucket_key = f"{client_ip}:{payload.username.strip().lower()}"
+        bucket_key = f"{client_ip}:{payload.email.strip().lower()}"
 
         if db.check_login_rate_limit(
             bucket_key,
@@ -285,7 +286,7 @@ def create_app(
             )
 
         try:
-            user = db.authenticate_user(payload.username, payload.password)
+            user = db.authenticate_user(payload.email, payload.password)
         except AuthError:
             db.record_login_failure(bucket_key)
             raise
@@ -318,6 +319,34 @@ def create_app(
     def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         return user
 
+    @app.post("/api/auth/change-password", status_code=204)
+    def change_password(
+        payload: ChangePasswordRequest,
+        request: Request,
+        user: dict[str, Any] = Depends(get_current_user),
+    ) -> None:
+        bucket_key = f"pwchange:{user['id']}"
+        if db.check_login_rate_limit(
+            bucket_key,
+            window_seconds=rate_limit_window,
+            max_attempts=rate_limit_max,
+        ):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed password change attempts. Please try again later.",
+            )
+        try:
+            db.change_password(
+                user_id=user["id"],
+                current_password=payload.current_password,
+                new_password=payload.new_password,
+                keep_session_token=_extract_token(request),
+            )
+        except AuthError:
+            db.record_login_failure(bucket_key)
+            raise
+        db.clear_login_failures(bucket_key)
+
     # --- User Management (Admin only) ---
 
     @app.get("/api/users", response_model=list[UserOut])
@@ -330,7 +359,7 @@ def create_app(
         _admin: dict[str, Any] = Depends(require_admin),
     ) -> dict[str, Any]:
         return db.create_user(
-            username=payload.username,
+            email=payload.email,
             password=payload.password,
             role=payload.role,
             rep_id=payload.rep_id,
@@ -429,7 +458,7 @@ def create_app(
         return db.create_representative(
             name=payload.name,
             location_id=payload.location_id,
-            username=payload.username,
+            email=payload.email,
             password=payload.password,
         )
 
@@ -818,7 +847,7 @@ def create_app(
             try:
                 return db.create_bug_report(
                     user_id=user["id"],
-                    reporter_username=user["username"],
+                    reporter_email=user["email"],
                     reporter_role=user["role"],
                     device_info=device_info,
                     surface=surface,

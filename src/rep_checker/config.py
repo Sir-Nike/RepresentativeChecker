@@ -24,8 +24,8 @@ class Settings:
     workers: int = 1
     db_pool_min: int = 2
     db_pool_max: int = 20
-    admin_username: str = "admin"
-    admin_password: str = "admin123"
+    admin_email: str = "admin@repchecker.local"
+    admin_password: str = "N3w!rim3d"
     session_ttl_hours: int = 24
     max_upload_bytes: int = 5 * 1024 * 1024
     secure_cookies: bool = False
@@ -47,8 +47,14 @@ class Settings:
         workers = max(1, int(os.getenv("WORKERS", "1")))
         db_pool_min = max(1, int(os.getenv("DB_POOL_MIN", "2")))
         db_pool_max = max(db_pool_min, int(os.getenv("DB_POOL_MAX", "20")))
-        admin_username = os.getenv("ADMIN_USERNAME", "admin")
-        admin_password = os.getenv("ADMIN_PASSWORD", "admin123")
+        admin_email = (
+            os.getenv("ADMIN_EMAIL")
+            or os.getenv("ADMIN_USERNAME")
+            or "admin@repchecker.local"
+        )
+        if "@" not in admin_email:
+            admin_email = f"{admin_email.strip()}@repchecker.local"
+        admin_password = os.getenv("ADMIN_PASSWORD", "N3w!rim3d")
         session_ttl_hours = int(os.getenv("SESSION_TTL_HOURS", "24"))
         secure_cookies = _env_bool("SECURE_COOKIES", default=False)
         return cls(
@@ -60,7 +66,7 @@ class Settings:
             workers=workers,
             db_pool_min=db_pool_min,
             db_pool_max=db_pool_max,
-            admin_username=admin_username,
+            admin_email=admin_email,
             admin_password=admin_password,
             session_ttl_hours=session_ttl_hours,
             secure_cookies=secure_cookies,

@@ -38,8 +38,8 @@ def live_server_url(tmp_path: Path):
         {
             "DATABASE_URL": str(db_path),
             "UPLOAD_DIR": str(upload_dir),
-            "ADMIN_USERNAME": "admin",
-            "ADMIN_PASSWORD": "admin123",
+            "ADMIN_EMAIL": "admin@repchecker.local",
+            "ADMIN_PASSWORD": "N3w!rim3d",
             "SECURE_COOKIES": "false",
         }
     )
@@ -84,12 +84,16 @@ def live_server_url(tmp_path: Path):
             proc.wait(timeout=5)
 
 
-def _sign_in_as_admin(page, base_url: str) -> None:
+def _sign_in(page, base_url: str, email: str, password: str) -> None:
     page.goto(base_url, wait_until="networkidle")
-    page.fill("#login-username", "admin")
-    page.fill("#login-password", "admin123")
+    page.fill("#login-email", email)
+    page.fill("#login-password", password)
     page.click('#form-login button[type="submit"]')
     page.wait_for_selector("#view-app:not(.hidden)")
+
+
+def _sign_in_as_admin(page, base_url: str) -> None:
+    _sign_in(page, base_url, "admin@repchecker.local", "N3w!rim3d")
 
 
 def test_e2e_login_admin_workflow_and_bug_report(live_server_url: str) -> None:
@@ -117,10 +121,10 @@ def test_e2e_login_admin_workflow_and_bug_report(live_server_url: str) -> None:
             page.wait_for_selector("#list-doctors >> text=Meera Joshi")
 
             page.fill('#form-representative input[name="name"]', "Rohan Singh")
-            page.fill('#form-representative input[name="username"]', "rohan")
+            page.fill('#form-representative input[name="email"]', "rohan@example.com")
             page.fill('#form-representative input[name="password"]', "rohan123")
             page.click('#form-representative button[type="submit"]')
-            page.wait_for_selector("#list-representatives >> text=Rohan Singh")
+            page.wait_for_selector("#list-representatives >> text=rohan@example.com")
 
             # Submit a bug report and verify it appears in Admin Bug reports inbox
             page.click("#open-bug-modal-btn")
@@ -210,8 +214,8 @@ def test_e2e_server_down_banner_and_recovery(live_server_url: str) -> None:
 
 def test_secure_cookies_and_hsts_headers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SECURE_COOKIES", "true")
-    monkeypatch.setenv("ADMIN_USERNAME", "admin")
-    monkeypatch.setenv("ADMIN_PASSWORD", "admin123")
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@repchecker.local")
+    monkeypatch.setenv("ADMIN_PASSWORD", "N3w!rim3d")
 
     app = create_app(db_path=tmp_path / "https_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app, base_url="https://localhost")
@@ -222,10 +226,37 @@ def test_secure_cookies_and_hsts_headers(tmp_path: Path, monkeypatch: pytest.Mon
 
     login = client.post(
         "/api/auth/login",
-        json={"username": "admin", "password": "admin123"},
+        json={"email": "admin@repchecker.local", "password": "N3w!rim3d"},
     )
     assert login.status_code == 200
     set_cookie = login.headers.get("set-cookie", "")
     assert "rep_session=" in set_cookie
     assert "HttpOnly" in set_cookie
     assert "Secure" in set_cookie
+
+
+def test_e2e_change_password_modal(live_server_url: str) -> None:
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context()
+        page = context.new_page()
+        try:
+            _sign_in_as_admin(page, live_server_url)
+
+            page.click("#open-password-modal-btn")
+            page.wait_for_selector("#password-modal:not(.hidden)")
+            page.fill("#pw-current", "N3w!rim3d")
+            page.fill("#pw-new", "UpdatedPass!2026")
+            page.fill("#pw-confirm", "UpdatedPass!2026")
+            page.click('#form-change-password button[type="submit"]')
+            page.locator("#password-modal").wait_for(state="hidden")
+            page.wait_for_selector("#toast-region >> text=Password updated successfully.")
+
+            page.click("#logout-btn")
+            page.wait_for_selector("#view-login:not(.hidden)")
+
+            _sign_in(page, live_server_url, "admin@repchecker.local", "UpdatedPass!2026")
+            assert page.locator("#view-app").is_visible()
+        finally:
+            context.close()
+            browser.close()

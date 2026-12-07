@@ -116,12 +116,79 @@ def test_postgres_adapter_and_config(monkeypatch, tmp_path):
     )
     assert "idx_claims_active_req" in joined_pg
 
-    # Upgrading a legacy 'admin' user with role='manager' promotes them to 'admin'
+    # Upgrading a legacy manager user promotes them to 'admin'
     upgrade_db = Database(tmp_path / "upgrade.db")
-    upgrade_db.create_user("admin", "admin123", "manager")
-    upgrade_db.ensure_default_admin("admin", "admin123")
-    promoted = upgrade_db.authenticate_user("admin", "admin123")
+    upgrade_db.create_user("lead@repchecker.local", "N3w!rim3d", "manager")
+    upgrade_db.ensure_default_admin("lead@repchecker.local", "N3w!rim3d")
+    promoted = upgrade_db.authenticate_user("lead@repchecker.local", "N3w!rim3d")
     assert promoted["role"] == "admin"
+    upgrade_db.close()
+
+    # Legacy SQLite DB with users.username='admin' and bug_reports.reporter_username migrates cleanly
+    import sqlite3
+
+    legacy_path = tmp_path / "legacy.db"
+    raw = sqlite3.connect(legacy_path)
+    raw.executescript(
+        """
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL,
+            rep_id INTEGER UNIQUE,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE bug_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            reporter_username TEXT NOT NULL,
+            reporter_role TEXT NOT NULL,
+            device_info TEXT NOT NULL,
+            surface TEXT NOT NULL,
+            description TEXT NOT NULL,
+            attachment_filename TEXT,
+            attachment_original_name TEXT,
+            attachment_content_type TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_users_lower_username ON users(lower(username));
+        INSERT INTO users (username, password_hash, role, rep_id, created_at)
+        VALUES ('admin', 'scrypt$32768$8$1$00$00', 'admin', NULL, '2026-01-01T00:00:00Z');
+        """
+    )
+    raw.commit()
+    raw.close()
+    migrated_db = Database(legacy_path)
+    migrated_db.ensure_default_admin("admin@repchecker.local", "N3w!rim3d")
+    migrated_user = migrated_db.authenticate_user("admin@repchecker.local", "N3w!rim3d")
+    assert migrated_user["email"] == "admin@repchecker.local"
+    migrated_db.close()
+
+    # Postgres legacy column rename path emits expected RENAME COLUMN DDL
+    pg_sql_calls: list[str] = []
+
+    class PgMigrateCursor:
+        def __init__(self, row):
+            self._row = row
+
+        def fetchone(self):
+            return self._row
+
+    class PgMigrateRaw:
+        def execute(self, sql, params=()):
+            pg_sql_calls.append(sql)
+            if "information_schema.columns" in sql:
+                _table, col = params
+                return PgMigrateCursor({"?column?": 1} if col in ("username", "reporter_username") else None)
+            return PgMigrateCursor(None)
+
+    Database._ensure_pg_columns(_CompatConnection(PgMigrateRaw(), is_postgres=True))
+    assert "ALTER TABLE users RENAME COLUMN username TO email" in pg_sql_calls
+    assert (
+        "ALTER TABLE bug_reports RENAME COLUMN reporter_username TO reporter_email" in pg_sql_calls
+    )
 
     # Settings.from_env recognizes PostgreSQL URL and pool/worker settings
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db:5432/repchecker")
@@ -154,8 +221,8 @@ def test_seed_demo_data_idempotent(tmp_path, monkeypatch):
     upload_dir = tmp_path / "seed_uploads"
     monkeypatch.setenv("DATABASE_URL", str(db_path))
     monkeypatch.setenv("UPLOAD_DIR", str(upload_dir))
-    monkeypatch.setenv("ADMIN_USERNAME", "admin")
-    monkeypatch.setenv("ADMIN_PASSWORD", "admin123")
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@repchecker.local")
+    monkeypatch.setenv("ADMIN_PASSWORD", "N3w!rim3d")
 
     seed_demo_data()
     seed_demo_data()  # Re-running must skip cleanly without duplicating rows

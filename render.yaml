@@ -17,7 +17,7 @@ services:
         value: "1"
       - key: DB_POOL_MAX
         value: "5"
-      - key: ADMIN_USERNAME
-        value: admin
+      - key: ADMIN_EMAIL
+        value: admin@repchecker.local
       - key: ADMIN_PASSWORD
-        value: admin123
+        value: N3w!rim3d
