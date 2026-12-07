@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from rep_checker.db import ConflictError, Database, NotFoundError, ValidationError
+from rep_checker.db import (
+    AuthError,
+    ConflictError,
+    Database,
+    NotFoundError,
+    ValidationError,
+    hash_password,
+)
 
 
 def test_crud_and_codes(tmp_path):
@@ -154,16 +161,20 @@ def test_postgres_adapter_and_config(monkeypatch, tmp_path):
             created_at TEXT NOT NULL
         );
         CREATE INDEX idx_users_lower_username ON users(lower(username));
-        INSERT INTO users (username, password_hash, role, rep_id, created_at)
-        VALUES ('admin', 'scrypt$32768$8$1$00$00', 'admin', NULL, '2026-01-01T00:00:00Z');
         """
+    )
+    raw.execute(
+        "INSERT INTO users (username, password_hash, role, rep_id, created_at) VALUES (?, ?, ?, NULL, ?)",
+        ("admin", hash_password("UserCustomPw!1"), "admin", "2026-01-01T00:00:00Z"),
     )
     raw.commit()
     raw.close()
     migrated_db = Database(legacy_path)
     migrated_db.ensure_default_admin("shreenikethchess@gmail.com", "Hello123!")
-    migrated_user = migrated_db.authenticate_user("shreenikethchess@gmail.com", "Hello123!")
+    migrated_user = migrated_db.authenticate_user("shreenikethchess@gmail.com", "UserCustomPw!1")
     assert migrated_user["email"] == "shreenikethchess@gmail.com"
+    with pytest.raises(AuthError):
+        migrated_db.authenticate_user("shreenikethchess@gmail.com", "Hello123!")
     migrated_db.close()
 
     # Postgres legacy column rename path emits expected RENAME COLUMN DDL
@@ -237,3 +248,26 @@ def test_seed_demo_data_idempotent(tmp_path, monkeypatch):
         assert len(db.list_claims()) >= 5
     finally:
         db.close()
+
+
+def test_admin_password_persists_across_restarts(tmp_path):
+    """Redeploying or calling ensure_default_admin must never reset an existing admin's password."""
+    db_path = tmp_path / "persist_pw.db"
+    db = Database(db_path)
+    db.ensure_default_admin("shreenikethchess@gmail.com", "Hello123!")
+    admin = db.authenticate_user("shreenikethchess@gmail.com", "Hello123!")
+    db.change_password(admin["id"], "Hello123!", "MyKeptPassword!99")
+    db.close()
+
+    # Simulate restarts / pushes with both the same and a different default ADMIN_PASSWORD
+    restarted = Database(db_path)
+    restarted.ensure_default_admin("shreenikethchess@gmail.com", "Hello123!")
+    restarted.ensure_default_admin("shreenikethchess@gmail.com", "AnotherDefault!1")
+
+    kept = restarted.authenticate_user("shreenikethchess@gmail.com", "MyKeptPassword!99")
+    assert kept["email"] == "shreenikethchess@gmail.com"
+    with pytest.raises(AuthError):
+        restarted.authenticate_user("shreenikethchess@gmail.com", "Hello123!")
+    with pytest.raises(AuthError):
+        restarted.authenticate_user("shreenikethchess@gmail.com", "AnotherDefault!1")
+    restarted.close()

@@ -383,7 +383,7 @@ class Database:
     # --- Users & Sessions ---
 
     def ensure_default_admin(self, email: str, password: str) -> None:
-        """Create an initial admin account if no admin exists yet, and migrate legacy 'admin' handle."""
+        """Create an initial admin account if no admin exists yet, preserving existing passwords."""
         cleaned_email = _clean_email(email, "Admin email")
         _validate_password(password, "Admin password")
         with self.connect(immediate=True) as con:
@@ -403,10 +403,9 @@ class Database:
                     ).fetchone()
                     if collision is None:
                         con.execute(
-                            "UPDATE users SET email = ?, password_hash = ? WHERE id = ?",
-                            (cleaned_email, hash_password(password), row["id"]),
+                            "UPDATE users SET email = ? WHERE id = ?",
+                            (cleaned_email, row["id"]),
                         )
-                        con.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
                 return
             legacy = con.execute(
                 f"""
@@ -419,10 +418,9 @@ class Database:
             ).fetchone()
             if legacy is not None:
                 con.execute(
-                    "UPDATE users SET email = ?, password_hash = ?, role = 'admin', rep_id = NULL WHERE id = ?",
-                    (cleaned_email, hash_password(password), legacy["id"]),
+                    "UPDATE users SET email = ?, role = 'admin', rep_id = NULL WHERE id = ?",
+                    (cleaned_email, legacy["id"]),
                 )
-                con.execute("DELETE FROM sessions WHERE user_id = ?", (legacy["id"],))
                 return
             if con.is_postgres:
                 con.execute(

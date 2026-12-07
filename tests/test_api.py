@@ -1202,3 +1202,38 @@ def test_admin_reset_password_and_report_date_filter_csv(tmp_path):
     assert "'=PlusMed" in csv_res.text or "' =PlusMed" in csv_res.text
     assert "Fulfilled" in csv_res.text
     assert "2026-12-15" not in csv_res.text
+
+
+def test_app_restart_does_not_reset_admin_password(tmp_path, monkeypatch):
+    """Recreating create_app after a password change keeps the user's chosen password."""
+    db_path = tmp_path / "restart_pw.db"
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setenv("ADMIN_EMAIL", "shreenikethchess@gmail.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", "Hello123!")
+
+    app1 = create_app(db_path=db_path, upload_dir=upload_dir)
+    client1 = TestClient(app1)
+    hdr1 = _login(client1, "shreenikethchess@gmail.com", "Hello123!")
+    chg = client1.post(
+        "/api/auth/change-password",
+        json={"current_password": "Hello123!", "new_password": "MyKeptPassword!99"},
+        headers=hdr1,
+    )
+    assert chg.status_code == 204
+    app1.state.db.close()
+
+    # Simulate fresh process boot / push with default ADMIN_PASSWORD still set in env
+    app2 = create_app(db_path=db_path, upload_dir=upload_dir)
+    client2 = TestClient(app2)
+    ok_res = client2.post(
+        "/api/auth/login",
+        json={"email": "shreenikethchess@gmail.com", "password": "MyKeptPassword!99"},
+    )
+    assert ok_res.status_code == 200
+
+    old_res = client2.post(
+        "/api/auth/login",
+        json={"email": "shreenikethchess@gmail.com", "password": "Hello123!"},
+    )
+    assert old_res.status_code == 401
+    app2.state.db.close()
