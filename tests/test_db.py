@@ -142,3 +142,29 @@ def test_postgres_adapter_and_config(monkeypatch, tmp_path):
     assert db2.check_login_rate_limit("1.2.3.4:bob", max_attempts=3) is False
     db2.clear_login_failures("1.2.3.4:alice")
     assert db2.check_login_rate_limit("1.2.3.4:alice", max_attempts=3) is False
+
+
+def test_seed_demo_data_idempotent(tmp_path, monkeypatch):
+    from rep_checker.db import Database
+    from rep_checker.seed import seed_demo_data
+
+    db_path = tmp_path / "seed_test.db"
+    upload_dir = tmp_path / "seed_uploads"
+    monkeypatch.setenv("DATABASE_URL", str(db_path))
+    monkeypatch.setenv("UPLOAD_DIR", str(upload_dir))
+    monkeypatch.setenv("ADMIN_USERNAME", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin123")
+
+    seed_demo_data()
+    seed_demo_data()  # Re-running must skip cleanly without duplicating rows
+
+    db = Database(db_path)
+    try:
+        assert len(db.list_locations()) == 6
+        assert len(db.list_medicines()) == 8
+        assert len(db.list_doctors()) == 9
+        assert len(db.list_representatives()) == 6
+        assert len(db.list_bug_reports()) == 2
+        assert len(db.list_claims()) >= 5
+    finally:
+        db.close()

@@ -857,3 +857,35 @@ def test_multi_medicine_visit_claims_and_batch_transactions(tmp_path):
         == 204
     )
     assert list(upload_dir.iterdir()) == []
+
+
+def test_health_and_offline_warning_assets(tmp_path):
+    app = create_app(db_path=tmp_path / "offline_warn.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok"}
+
+    index_resp = client.get("/")
+    assert index_resp.status_code == 200
+    assert 'id="connection-banner"' in index_resp.text
+    assert 'id="connection-retry-btn"' in index_resp.text
+    assert 'role="alert"' in index_resp.text
+
+    js_resp = client.get("/static/app.js")
+    assert js_resp.status_code == 200
+    assert "checkServerHealth" in js_resp.text
+    assert "setConnectionStatus" in js_resp.text
+    assert "is-server-down" in js_resp.text
+    assert "is-offline" in js_resp.text
+
+    css_resp = client.get("/static/styles.css")
+    assert css_resp.status_code == 200
+    assert ".connection-banner.is-offline" in css_resp.text
+    assert ".connection-banner.is-server-down" in css_resp.text
+
+    sw_resp = client.get("/sw.js")
+    assert sw_resp.status_code == 200
+    assert "repchecker-shell-v4" in sw_resp.text
+    assert 'url.pathname.startsWith("/api/")' in sw_resp.text

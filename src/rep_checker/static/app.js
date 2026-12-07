@@ -26,6 +26,108 @@ let confirmResolver = null;
 let previewObjectUrl = null;
 let geoRequestToken = 0;
 
+const CONNECTION_STATUS = {
+  ONLINE: "online",
+  OFFLINE: "offline",
+  SERVER_DOWN: "server_down",
+};
+
+let connectionStatus = CONNECTION_STATUS.ONLINE;
+let healthPollTimer = null;
+let healthCheckToken = 0;
+
+const CONNECTION_BANNER_CONFIG = {
+  [CONNECTION_STATUS.OFFLINE]: {
+    className: "is-offline",
+    message:
+      "No internet connection. You may be viewing cached data — changes cannot be saved until you reconnect.",
+  },
+  [CONNECTION_STATUS.SERVER_DOWN]: {
+    className: "is-server-down",
+    message:
+      "Server unreachable. The backend appears to be down — you may be viewing a cached page. Changes cannot be saved right now.",
+  },
+};
+
+function getUnavailableStatus() {
+  return navigator.onLine ? CONNECTION_STATUS.SERVER_DOWN : CONNECTION_STATUS.OFFLINE;
+}
+
+function setConnectionStatus(nextStatus) {
+  const prevStatus = connectionStatus;
+  connectionStatus = nextStatus;
+
+  const banner = document.getElementById("connection-banner");
+  const textEl = document.getElementById("connection-banner-text");
+  if (!banner || !textEl) return;
+
+  banner.classList.remove("is-offline", "is-server-down");
+  const cfg = CONNECTION_BANNER_CONFIG[nextStatus];
+  if (cfg) {
+    banner.classList.add(cfg.className);
+    banner.classList.remove("hidden");
+    textEl.textContent = cfg.message;
+  } else {
+    banner.classList.add("hidden");
+    textEl.textContent = "";
+    if (
+      prevStatus === CONNECTION_STATUS.OFFLINE ||
+      prevStatus === CONNECTION_STATUS.SERVER_DOWN
+    ) {
+      showToast("Connection restored.", "success");
+    }
+  }
+}
+
+async function checkServerHealth() {
+  const token = ++healthCheckToken;
+  if (!navigator.onLine) {
+    setConnectionStatus(CONNECTION_STATUS.OFFLINE);
+    return false;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch("/api/health", {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    if (token !== healthCheckToken) {
+      return connectionStatus === CONNECTION_STATUS.ONLINE;
+    }
+    if (res.ok) {
+      setConnectionStatus(CONNECTION_STATUS.ONLINE);
+      return true;
+    }
+    setConnectionStatus(getUnavailableStatus());
+    return false;
+  } catch {
+    if (token !== healthCheckToken) {
+      return connectionStatus === CONNECTION_STATUS.ONLINE;
+    }
+    setConnectionStatus(getUnavailableStatus());
+    return false;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function scheduleHealthPoll() {
+  if (healthPollTimer) {
+    clearTimeout(healthPollTimer);
+    healthPollTimer = null;
+  }
+  const delayMs = connectionStatus === CONNECTION_STATUS.SERVER_DOWN ? 15000 : 30000;
+  healthPollTimer = setTimeout(async () => {
+    if (document.visibilityState === "visible" && navigator.onLine) {
+      await checkServerHealth();
+    }
+    scheduleHealthPoll();
+  }, delayMs);
+}
+
 async function withBusy(btn, busyText, fn) {
   if (!btn) return fn();
   const prevText = btn.textContent;
@@ -66,11 +168,31 @@ async function api(path, options = {}) {
     ? { ...(options.headers || {}) }
     : { "Content-Type": "application/json", ...(options.headers || {}) };
 
-  const response = await fetch(path, {
-    credentials: "same-origin",
-    headers,
-    ...options,
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      credentials: "same-origin",
+      headers,
+      ...options,
+    });
+  } catch {
+    const nextStatus = getUnavailableStatus();
+    setConnectionStatus(nextStatus);
+    const err = new Error(
+      nextStatus === CONNECTION_STATUS.OFFLINE
+        ? "No internet connection."
+        : "Cannot reach server. Please check that the server is running."
+    );
+    err.isNetworkError = true;
+    throw err;
+  }
+
+  if (response.status >= 502 && response.status <= 504) {
+    setConnectionStatus(CONNECTION_STATUS.SERVER_DOWN);
+  } else {
+    setConnectionStatus(CONNECTION_STATUS.ONLINE);
+  }
+
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -1078,7 +1200,7 @@ async function initSession() {
       await refreshRep();
     }
   } catch (err) {
-    if (!err.status || err.status === 401) {
+    if (err.status === 401 || !state.user) {
       state.user = null;
       showShell("login");
     } else {
@@ -1646,5 +1768,51 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
 }
+
+// --- Network & Server Connectivity Monitoring ---
+
+window.addEventListener("offline", () => {
+  healthCheckToken += 1;
+  setConnectionStatus(CONNECTION_STATUS.OFFLINE);
+});
+
+window.addEventListener("online", async () => {
+  const ok = await checkServerHealth();
+  if (ok && !state.user) {
+    await initSession();
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    checkServerHealth();
+  }
+});
+
+const connectionRetryBtn = document.getElementById("connection-retry-btn");
+if (connectionRetryBtn) {
+  connectionRetryBtn.addEventListener("click", (e) =>
+    withBusy(e.currentTarget, "Checking...", async () => {
+      const ok = await checkServerHealth();
+      if (!ok) return;
+      try {
+        if (!state.user) {
+          await initSession();
+        } else if (state.user.role === "admin" || state.user.role === "manager") {
+          await refreshManager();
+        } else {
+          await refreshRep();
+        }
+      } catch (err) {
+        showToast(err.message || "Could not refresh workspace.", "error");
+      }
+    })
+  );
+}
+
+if (!navigator.onLine) {
+  setConnectionStatus(CONNECTION_STATUS.OFFLINE);
+}
+scheduleHealthPoll();
 
 initSession();

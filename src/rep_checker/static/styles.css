@@ -65,6 +65,62 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
+/* --- Connection Status Banner --- */
+
+.connection-banner {
+  position: sticky;
+  top: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.connection-banner.is-offline {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-bottom-color: var(--warn-border);
+}
+
+.connection-banner.is-server-down {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-bottom-color: var(--bad-border);
+}
+
+.connection-banner-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.connection-banner-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.connection-banner-text {
+  line-height: 1.4;
+}
+
+.connection-retry-btn {
+  flex-shrink: 0;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid currentColor;
+}
+
+.connection-retry-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.75);
+}
+
 /* --- Toast Notifications --- */
 
 .toast-region {
@@ -1259,6 +1315,11 @@ tbody tr:last-child td {
 
   .med-rows-header {
     display: none;
+  }
+
+  .connection-banner {
+    flex-wrap: wrap;
+    padding: 10px 14px;
   }
 }
 
