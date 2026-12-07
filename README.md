@@ -39,6 +39,7 @@ A full-stack **FastAPI + PostgreSQL** installable Progressive Web App (PWA) for 
 ├── tests/              # Unit, RBAC, geolocation, PWA, and end-to-end API tests
 ├── docker-compose.yml  # PostgreSQL 16 + FastAPI + Caddy HTTPS reverse proxy
 ├── Caddyfile           # Automatic HTTPS reverse proxy configuration
+├── render.yaml         # Free Render Blueprint (Docker + DB-backed persistent uploads)
 ├── Dockerfile          # Non-root production container
 ├── pyproject.toml
 └── .env.example
@@ -55,7 +56,13 @@ docker compose up --build -d
 
 Open **`https://localhost`** (served via Caddy HTTPS reverse proxy with `SECURE_COOKIES=true` and HSTS enabled; accept the local self-signed dev cert on `localhost`, or set `SITE_ADDRESS=your.domain.com` in `.env` for automatic Let's Encrypt) and sign in with the default admin account (`admin` / `admin123`, or your `.env` credentials).
 
-### Option 2: Local Development (Python + Virtualenv)
+### Option 2: Free Cloud Deploy (Render + Neon — No Credit Card)
+
+1. Create a free PostgreSQL database at **Neon** (`neon.tech`, GitHub sign-in, no card required) and copy its `postgresql://...` connection string.
+2. In **Render** (`render.com`, GitHub sign-in, no card required), choose **New → Blueprint** and select this repository (`render.yaml`).
+3. Paste your Neon `DATABASE_URL` when prompted and deploy. Render provides automatic HTTPS (`SECURE_COOKIES=true`), and `UPLOAD_STORAGE=db` stores proof photos and bug attachments directly in PostgreSQL so uploads persist across free-tier restarts and redeploys.
+
+### Option 3: Local Development (Python + Virtualenv)
 
 ```bash
 uv venv
@@ -99,7 +106,8 @@ pytest -v -m e2e
 | `DATABASE_URL` | `data/rep_checker.db` | PostgreSQL URL (`postgresql://...`) or local SQLite path |
 | `DB_POOL_MIN` / `DB_POOL_MAX` | `2` / `20` | PostgreSQL connection pool sizing per worker |
 | `WORKERS` | `1` (`2` in Compose) | Uvicorn worker processes (multi-worker enabled with PostgreSQL) |
-| `UPLOAD_DIR` | `data/uploads` | Directory for uploaded delivery proofs |
+| `UPLOAD_DIR` | `data/uploads` | Directory for uploaded delivery proofs when `UPLOAD_STORAGE=local` |
+| `UPLOAD_STORAGE` | `local` (`db` in `render.yaml`) | `local` (filesystem) or `db` (store uploads inside PostgreSQL/SQLite for ephemeral PaaS) |
 | `ADMIN_USERNAME` | `admin` | Initial admin username (created on first startup) |
 | `ADMIN_PASSWORD` | `admin123` | Initial admin password (change in production!) |
 | `SESSION_TTL_HOURS` | `24` | Session lifetime in hours |

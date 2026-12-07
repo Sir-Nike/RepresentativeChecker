@@ -889,3 +889,79 @@ def test_health_and_offline_warning_assets(tmp_path):
     assert sw_resp.status_code == 200
     assert "repchecker-shell-v4" in sw_resp.text
     assert 'url.pathname.startsWith("/api/")' in sw_resp.text
+
+
+def test_db_backed_upload_storage_end_to_end(tmp_path, monkeypatch):
+    monkeypatch.setenv("UPLOAD_STORAGE", "db")
+    upload_dir = tmp_path / "unused_local_uploads"
+    app = create_app(db_path=tmp_path / "db_uploads.db", upload_dir=upload_dir)
+    client = TestClient(app)
+
+    admin_hdr = _login(client, "admin", "admin123")
+    loc = client.post("/api/locations", json={"name": "Surat"}, headers=admin_hdr).json()
+    doc = client.post(
+        "/api/doctors", json={"name": "Patel", "location_id": loc["id"]}, headers=admin_hdr
+    ).json()
+    med = client.post("/api/medicines", json={"name": "Zincovit"}, headers=admin_hdr).json()
+    rep = client.post(
+        "/api/representatives",
+        json={"name": "Neha", "location_id": loc["id"], "username": "neha", "password": "pw123"},
+        headers=admin_hdr,
+    ).json()
+    req = client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "medicine_id": med["id"],
+            "sample_count": 4,
+            "date": "2026-12-11",
+        },
+        headers=admin_hdr,
+    ).json()
+
+    rep_hdr = _login(client, "neha", "pw123")
+    png_bytes = b"\x89PNG\r\n\x1a\ndb-persisted-proof"
+    claim_res = client.post(
+        "/api/rep/claims",
+        data={"requirement_id": str(req["id"]), "sample_count": "4", "delivery_date": "2026-12-11"},
+        files={"proof": ("receipt.png", png_bytes, "image/png")},
+        headers=rep_hdr,
+    )
+    assert claim_res.status_code == 201, claim_res.text
+    claim = claim_res.json()
+
+    # Must not be written to local disk when UPLOAD_STORAGE=db
+    assert list(upload_dir.iterdir()) == []
+
+    proof_res = client.get(claim["proof_url"], headers=admin_hdr)
+    assert proof_res.status_code == 200
+    assert proof_res.content == png_bytes
+    assert proof_res.headers["content-security-policy"] == "sandbox"
+
+    # Deleting requirement cleans up the DB-stored upload
+    stored_row = app.state.db.get_claim(claim["id"])
+    assert app.state.db.get_uploaded_file(stored_row["proof_filename"]) is not None
+    assert client.delete(f"/api/requirements/{req['id']}", headers=admin_hdr).status_code == 204
+    assert app.state.db.get_uploaded_file(stored_row["proof_filename"]) is None
+
+    # Bug report attachments also persist in DB
+    bug_bytes = b"\x89PNG\r\n\x1a\ndb-bug-screenshot"
+    bug_res = client.post(
+        "/api/bug-reports",
+        data={
+            "surface": "website",
+            "device_info": "Linux Chrome",
+            "description": "DB attachment persistence check",
+        },
+        files={"attachment": ("bug.png", bug_bytes, "image/png")},
+        headers=rep_hdr,
+    )
+    assert bug_res.status_code == 201, bug_res.text
+    bug = bug_res.json()
+    assert list(upload_dir.iterdir()) == []
+
+    att_res = client.get(bug["attachment_url"], headers=admin_hdr)
+    assert att_res.status_code == 200
+    assert att_res.content == bug_bytes
+    assert att_res.headers["content-security-policy"] == "sandbox"

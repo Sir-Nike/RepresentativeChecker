@@ -184,6 +184,13 @@ CREATE TABLE IF NOT EXISTS bug_reports (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS uploaded_files (
+    filename TEXT PRIMARY KEY,
+    content_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_transactions_rep ON transactions(rep_id);
 CREATE INDEX IF NOT EXISTS idx_requirements_rep ON requirements(rep_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_requirements_unique
@@ -316,6 +323,14 @@ PG_SCHEMA_STATEMENTS: tuple[str, ...] = (
         attachment_original_name TEXT,
         attachment_content_type TEXT,
         status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS uploaded_files (
+        filename TEXT PRIMARY KEY,
+        content_type TEXT NOT NULL,
+        data BYTEA NOT NULL,
         created_at TEXT NOT NULL
     )
     """,
@@ -1987,3 +2002,33 @@ class Database:
                 raise NotFoundError(f"Bug report {bug_id} not found.")
             row = con.execute("SELECT * FROM bug_reports WHERE id = ?", (bug_id,)).fetchone()
         return self._serialize_bug_report(row)
+
+    # --- Uploaded File Storage (used when UPLOAD_STORAGE=db) ---
+
+    def save_uploaded_file(self, filename: str, content_type: str, data: bytes) -> None:
+        with self.connect() as con:
+            con.execute(
+                """
+                INSERT INTO uploaded_files (filename, content_type, data, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (filename) DO UPDATE SET
+                    content_type = EXCLUDED.content_type,
+                    data = EXCLUDED.data,
+                    created_at = EXCLUDED.created_at
+                """,
+                (filename, content_type, data, _utc_iso()),
+            )
+
+    def get_uploaded_file(self, filename: str) -> tuple[bytes, str] | None:
+        with self.connect() as con:
+            row = con.execute(
+                "SELECT data, content_type FROM uploaded_files WHERE filename = ?",
+                (filename,),
+            ).fetchone()
+        if row is None:
+            return None
+        return bytes(row["data"]), row["content_type"]
+
+    def delete_uploaded_file(self, filename: str) -> None:
+        with self.connect() as con:
+            con.execute("DELETE FROM uploaded_files WHERE filename = ?", (filename,))

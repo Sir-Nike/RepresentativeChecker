@@ -123,6 +123,56 @@ def create_app(
     app.state.db = db
     app.state.upload_dir = resolved_upload_dir
 
+    def _store_upload(filename: str, content_type: str, data: bytes) -> None:
+        if settings.upload_storage == "db":
+            db.save_uploaded_file(filename, content_type, data)
+            return
+        (resolved_upload_dir / filename).write_bytes(data)
+
+    def _remove_upload(filename: str) -> None:
+        if settings.upload_storage == "db":
+            db.delete_uploaded_file(filename)
+        base_dir = resolved_upload_dir.resolve()
+        candidate = (resolved_upload_dir / filename).resolve()
+        if candidate.is_relative_to(base_dir):
+            candidate.unlink(missing_ok=True)
+
+    def _serve_upload(
+        filename: str,
+        original_name: str,
+        fallback_content_type: str,
+        missing_detail: str,
+    ) -> Response:
+        safe_name = (
+            (Path(original_name).name or filename)
+            .replace('"', "")
+            .replace("\r", "")
+            .replace("\n", "")
+        )
+        if settings.upload_storage == "db":
+            stored = db.get_uploaded_file(filename)
+            if stored is not None:
+                raw, ct = stored
+                return Response(
+                    content=raw,
+                    media_type=ct or fallback_content_type,
+                    headers={
+                        "Content-Disposition": f'inline; filename="{safe_name}"',
+                        "Content-Security-Policy": "sandbox",
+                    },
+                )
+        base_dir = resolved_upload_dir.resolve()
+        file_path = (resolved_upload_dir / filename).resolve()
+        if not file_path.is_relative_to(base_dir) or not file_path.exists():
+            raise HTTPException(status_code=404, detail=missing_detail)
+        return FileResponse(
+            file_path,
+            media_type=fallback_content_type,
+            content_disposition_type="inline",
+            filename=safe_name,
+            headers={"Content-Security-Policy": "sandbox"},
+        )
+
     rate_limit_window = 300.0
     rate_limit_max = 10
 
@@ -473,11 +523,8 @@ def create_app(
         _manager: dict[str, Any] = Depends(require_manager),
     ) -> None:
         proof_files = db.delete_requirement(requirement_id)
-        base_dir = resolved_upload_dir.resolve()
         for fname in proof_files:
-            candidate = (resolved_upload_dir / fname).resolve()
-            if candidate.is_relative_to(base_dir):
-                candidate.unlink(missing_ok=True)
+            _remove_upload(fname)
 
     # --- Representative Portal (Rep) ---
 
@@ -533,10 +580,9 @@ def create_app(
         ext = ALLOWED_PROOF_TYPES[content_type]
         stored_name = f"{uuid.uuid4().hex}{ext}"
         safe_original_name = Path(proof.filename or f"proof{ext}").name[:180] or f"proof{ext}"
-        dest = resolved_upload_dir / stored_name
 
         def _persist_claim() -> dict[str, Any]:
-            dest.write_bytes(data)
+            _store_upload(stored_name, content_type, data)
             try:
                 return db.create_claim(
                     requirement_id=requirement_id,
@@ -552,7 +598,7 @@ def create_app(
                     location_accuracy_m=location_accuracy_m,
                 )
             except Exception:
-                dest.unlink(missing_ok=True)
+                _remove_upload(stored_name)
                 raise
 
         return await run_in_threadpool(_persist_claim)
@@ -618,10 +664,9 @@ def create_app(
         ext = ALLOWED_PROOF_TYPES[content_type]
         stored_name = f"{uuid.uuid4().hex}{ext}"
         safe_original_name = Path(proof.filename or f"proof{ext}").name[:180] or f"proof{ext}"
-        dest = resolved_upload_dir / stored_name
 
         def _persist_batch() -> list[dict[str, Any]]:
-            dest.write_bytes(data)
+            _store_upload(stored_name, content_type, data)
             try:
                 return db.create_claims_batch(
                     items=parsed_items,
@@ -636,7 +681,7 @@ def create_app(
                     location_accuracy_m=location_accuracy_m,
                 )
             except Exception:
-                dest.unlink(missing_ok=True)
+                _remove_upload(stored_name)
                 raise
 
         return await run_in_threadpool(_persist_batch)
@@ -667,21 +712,15 @@ def create_app(
     def get_claim_proof(
         claim_id: int,
         user: dict[str, Any] = Depends(get_current_user),
-    ) -> FileResponse:
+    ) -> Response:
         claim = db.get_claim(claim_id)
         if user["role"] == "rep" and claim["rep_id"] != user["rep_id"]:
             raise HTTPException(status_code=403, detail="Access denied.")
-        base_dir = resolved_upload_dir.resolve()
-        file_path = (resolved_upload_dir / claim["proof_filename"]).resolve()
-        if not file_path.is_relative_to(base_dir) or not file_path.exists():
-            raise HTTPException(status_code=404, detail="Proof file not found.")
-        safe_name = Path(claim["proof_original_name"]).name or file_path.name
-        return FileResponse(
-            file_path,
-            media_type=claim["proof_content_type"],
-            content_disposition_type="inline",
-            filename=safe_name,
-            headers={"Content-Security-Policy": "sandbox"},
+        return _serve_upload(
+            claim["proof_filename"],
+            claim["proof_original_name"],
+            claim["proof_content_type"],
+            "Proof file not found.",
         )
 
     # --- Compliance Reports (parallelized across DB pool) ---
@@ -774,9 +813,8 @@ def create_app(
             safe_original_name = Path(attachment.filename).name[:180] or f"bug{ext}"
 
         def _persist_bug() -> dict[str, Any]:
-            dest = resolved_upload_dir / stored_name if stored_name else None
-            if dest is not None and data is not None:
-                dest.write_bytes(data)
+            if stored_name is not None and data is not None and content_type is not None:
+                _store_upload(stored_name, content_type, data)
             try:
                 return db.create_bug_report(
                     user_id=user["id"],
@@ -790,8 +828,8 @@ def create_app(
                     attachment_content_type=content_type,
                 )
             except Exception:
-                if dest is not None:
-                    dest.unlink(missing_ok=True)
+                if stored_name is not None:
+                    _remove_upload(stored_name)
                 raise
 
         return await run_in_threadpool(_persist_bug)
@@ -815,21 +853,15 @@ def create_app(
     def get_bug_report_attachment(
         bug_id: int,
         _admin: dict[str, Any] = Depends(require_admin),
-    ) -> FileResponse:
+    ) -> Response:
         report = db.get_bug_report(bug_id)
         if not report["attachment_filename"]:
             raise HTTPException(status_code=404, detail="No attachment for this bug report.")
-        base_dir = resolved_upload_dir.resolve()
-        file_path = (resolved_upload_dir / report["attachment_filename"]).resolve()
-        if not file_path.is_relative_to(base_dir) or not file_path.exists():
-            raise HTTPException(status_code=404, detail="Attachment file not found.")
-        safe_name = Path(report["attachment_original_name"] or file_path.name).name
-        return FileResponse(
-            file_path,
-            media_type=report["attachment_content_type"] or "application/octet-stream",
-            content_disposition_type="inline",
-            filename=safe_name,
-            headers={"Content-Security-Policy": "sandbox"},
+        return _serve_upload(
+            report["attachment_filename"],
+            report["attachment_original_name"] or report["attachment_filename"],
+            report["attachment_content_type"] or "application/octet-stream",
+            "Attachment file not found.",
         )
 
     # --- Static Frontend ---

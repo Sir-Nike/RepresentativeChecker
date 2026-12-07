@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: representative-checker
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: UPLOAD_STORAGE
+        value: db
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: WORKERS
+        value: "2"
+      - key: DB_POOL_MIN
+        value: "1"
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        value: admin123

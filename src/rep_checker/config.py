@@ -18,6 +18,7 @@ def _env_bool(name: str, default: bool = False) -> bool:
 class Settings:
     database_url: str
     upload_dir: Path
+    upload_storage: str = "local"
     host: str = "0.0.0.0"
     port: int = 8000
     workers: int = 1
@@ -39,6 +40,8 @@ class Settings:
         if not raw_url:
             raw_url = os.getenv("DATABASE_PATH", "data/rep_checker.db")
         raw_upload = os.getenv("UPLOAD_DIR", "data/uploads")
+        raw_storage = os.getenv("UPLOAD_STORAGE", "local").strip().lower()
+        upload_storage = raw_storage if raw_storage in ("local", "db") else "local"
         host = os.getenv("HOST", "0.0.0.0")
         port = int(os.getenv("PORT", "8000"))
         workers = max(1, int(os.getenv("WORKERS", "1")))
@@ -51,6 +54,7 @@ class Settings:
         return cls(
             database_url=raw_url,
             upload_dir=Path(raw_upload),
+            upload_storage=upload_storage,
             host=host,
             port=port,
             workers=workers,

@@ -107,6 +107,8 @@ def test_postgres_adapter_and_config(monkeypatch, tmp_path):
         "requirements",
         "claims",
         "login_attempts",
+        "bug_reports",
+        "uploaded_files",
     ):
         assert f"CREATE TABLE IF NOT EXISTS {table}" in joined_pg
     assert joined_pg.index("CREATE TABLE IF NOT EXISTS users") < joined_pg.index(
