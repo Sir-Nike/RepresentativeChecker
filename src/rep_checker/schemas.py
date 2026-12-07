@@ -18,6 +18,10 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=4, max_length=128)
 
 
+class AdminResetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=4, max_length=128)
+
+
 class UserOut(BaseModel):
     id: int
     email: str

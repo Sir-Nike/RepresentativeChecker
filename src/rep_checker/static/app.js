@@ -503,7 +503,10 @@ function renderManagerDirectory() {
             </span>
             ${
               u.id !== state.user.id
-                ? `<button class="btn btn-danger-ghost" data-action="delete" data-resource="users" data-id="${u.id}" data-label="${escapeHtml(u.email)}">Delete</button>`
+                ? `<div class="inline-form">
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="reset-password" data-id="${u.id}" data-label="${escapeHtml(u.email)}">Reset password</button>
+                    <button class="btn btn-danger-ghost" data-action="delete" data-resource="users" data-id="${u.id}" data-label="${escapeHtml(u.email)}">Delete</button>
+                  </div>`
                 : `<span class="muted">Signed in</span>`
             }
           </li>`
@@ -736,6 +739,19 @@ async function loadManagerClaims() {
   renderManagerClaims();
 }
 
+function buildDateRangeQuery(fromId, toId) {
+  const fromVal = document.getElementById(fromId)?.value;
+  const toVal = document.getElementById(toId)?.value;
+  if (fromVal && toVal && fromVal > toVal) {
+    throw new Error("Start date cannot be after end date.");
+  }
+  const params = new URLSearchParams();
+  if (fromVal) params.set("date_from", fromVal);
+  if (toVal) params.set("date_to", toVal);
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
 async function loadManagerReport() {
   const container = document.getElementById("report-content");
   const repId = document.getElementById("report-rep-select").value;
@@ -745,7 +761,8 @@ async function loadManagerReport() {
   }
   container.innerHTML = `<div class="empty-state">Loading compliance report...</div>`;
   try {
-    const report = await api(`/api/reports/${repId}`);
+    const qs = buildDateRangeQuery("report-date-from", "report-date-to");
+    const report = await api(`/api/reports/${repId}${qs}`);
     container.innerHTML = renderReportHtml(report);
   } catch (err) {
     container.innerHTML = `<div class="callout callout-bad">Could not load compliance report: ${escapeHtml(err.message)}</div>`;
@@ -993,19 +1010,109 @@ function renderRepClaims() {
     .join("");
 }
 
+let isSyncingOfflineClaims = false;
+let lastResetPasswordTrigger = null;
+
+async function updateOfflineQueueBanner() {
+  const bar = document.getElementById("rep-offline-queue-bar");
+  const textEl = document.getElementById("rep-offline-queue-text");
+  if (!bar || !textEl || !window.RepOffline) return;
+  const repId = state.user?.rep_id ?? null;
+  const count = await window.RepOffline.countQueuedClaims(repId);
+  if (count > 0) {
+    textEl.textContent = `${count} offline delivery proof${count === 1 ? "" : "s"} queued locally and ready to upload.`;
+    bar.classList.remove("hidden");
+  } else {
+    bar.classList.add("hidden");
+    textEl.textContent = "";
+  }
+}
+
+async function syncOfflineClaims() {
+  if (isSyncingOfflineClaims || !window.RepOffline || !state.user || state.user.role !== "rep") {
+    return 0;
+  }
+  if (!navigator.onLine) return 0;
+  const repId = state.user.rep_id;
+  const queued = await window.RepOffline.listQueuedClaims(repId);
+  if (!queued.length) {
+    await updateOfflineQueueBanner();
+    return 0;
+  }
+  isSyncingOfflineClaims = true;
+  let synced = 0;
+  try {
+    for (const item of queued) {
+      const fd = new FormData();
+      fd.set("items_json", item.items_json);
+      fd.set("delivery_date", item.delivery_date);
+      fd.set("notes", item.notes || "");
+      if (item.latitude != null) fd.set("latitude", String(item.latitude));
+      if (item.longitude != null) fd.set("longitude", String(item.longitude));
+      if (item.location_accuracy_m != null) {
+        fd.set("location_accuracy_m", String(item.location_accuracy_m));
+      }
+      const rawData = item.proof_buffer || item.proof_blob;
+      const proofFile = new File([rawData], item.proof_name || "proof.jpg", {
+        type: item.proof_type || "image/jpeg",
+      });
+      fd.set("proof", proofFile);
+      try {
+        await api("/api/rep/claims/batch", { method: "POST", body: fd });
+        await window.RepOffline.removeQueuedClaim(item.id);
+        synced += 1;
+      } catch (err) {
+        // Keep queued proof intact on network, auth, rate-limit, or transient 5xx failures
+        const isTransientOrAuth =
+          err.isNetworkError || err.status === 401 || err.status === 429 || (err.status ?? 0) >= 500;
+        if (isTransientOrAuth) {
+          if (err.status === 401) {
+            showToast("Session expired — sign in again to finish syncing offline proofs.", "error");
+          }
+          break;
+        }
+        // Deterministic validation/conflict error (400/404/409/422): drop unrecoverable item
+        await window.RepOffline.removeQueuedClaim(item.id);
+        showToast(`Offline submission could not be synced: ${err.message}`, "error");
+      }
+    }
+    if (synced > 0) {
+      showToast(`Synced ${synced} offline delivery proof${synced === 1 ? "" : "s"}.`);
+      await refreshRep();
+    }
+  } finally {
+    isSyncingOfflineClaims = false;
+    await updateOfflineQueueBanner();
+  }
+  return synced;
+}
+
+async function loadRepReport() {
+  if (!state.user || !state.user.rep_id) return;
+  const container = document.getElementById("rep-report-content");
+  const qs = buildDateRangeQuery("rep-report-date-from", "rep-report-date-to");
+  const report = await api(`/api/reports/${state.user.rep_id}${qs}`);
+  state.repReport = report;
+  container.innerHTML = renderReportHtml(report);
+}
+
 async function refreshRep() {
-  const [repRequirements, repClaims, report] = await Promise.all([
+  const [repRequirements, repClaims] = await Promise.all([
     api("/api/rep/requirements"),
     api("/api/rep/claims"),
-    api(`/api/reports/${state.user.rep_id}`),
   ]);
   state.repRequirements = repRequirements;
   state.repClaims = repClaims;
-  state.repReport = report;
   renderRepSummary();
   renderRepRequirements();
   renderRepClaims();
-  document.getElementById("rep-report-content").innerHTML = renderReportHtml(report);
+  try {
+    await loadRepReport();
+  } catch (err) {
+    document.getElementById("rep-report-content").innerHTML =
+      `<div class="callout callout-bad">${escapeHtml(err.message)}</div>`;
+  }
+  await updateOfflineQueueBanner();
 }
 
 // --- Claim Modal & Dropzone ---
@@ -1198,6 +1305,7 @@ async function initSession() {
     } else {
       showShell("rep");
       await refreshRep();
+      await syncOfflineClaims();
     }
   } catch (err) {
     if (err.status === 401 || !state.user) {
@@ -1224,6 +1332,11 @@ document.addEventListener("click", async (event) => {
 
   if (action === "open-claim") {
     openClaimModal(Number(trigger.dataset.id));
+    return;
+  }
+
+  if (action === "reset-password") {
+    openResetPasswordModal(Number(trigger.dataset.id), trigger.dataset.label || "user", trigger);
     return;
   }
 
@@ -1293,6 +1406,7 @@ document.addEventListener("keydown", (event) => {
     closeClaimModal();
     closeBugModal();
     closePasswordModal();
+    closeResetPasswordModal();
     closeLightbox();
     closeConfirm(false);
   }
@@ -1425,10 +1539,54 @@ document.getElementById("refresh-claims-btn").addEventListener("click", (e) =>
 document.getElementById("report-rep-select").addEventListener("change", () =>
   loadManagerReport().catch((err) => showToast(err.message, "error"))
 );
+document.getElementById("report-date-from").addEventListener("change", () =>
+  loadManagerReport().catch((err) => showToast(err.message, "error"))
+);
+document.getElementById("report-date-to").addEventListener("change", () =>
+  loadManagerReport().catch((err) => showToast(err.message, "error"))
+);
+document.getElementById("clear-report-dates-btn").addEventListener("click", () => {
+  document.getElementById("report-date-from").value = "";
+  document.getElementById("report-date-to").value = "";
+  loadManagerReport().catch((err) => showToast(err.message, "error"));
+});
+document.getElementById("export-report-csv-btn").addEventListener("click", () => {
+  const repId = document.getElementById("report-rep-select").value;
+  if (!repId) {
+    showToast("Select a representative first.", "error");
+    return;
+  }
+  try {
+    const qs = buildDateRangeQuery("report-date-from", "report-date-to");
+    window.location.href = `/api/reports/${repId}/export.csv${qs}`;
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
 document.getElementById("refresh-report-btn").addEventListener("click", (e) =>
   withBusy(e.currentTarget, "Refreshing...", () =>
     loadManagerReport().catch((err) => showToast(err.message, "error"))
   )
+);
+document.getElementById("rep-report-date-from").addEventListener("change", () =>
+  loadRepReport().catch((err) => showToast(err.message, "error"))
+);
+document.getElementById("rep-report-date-to").addEventListener("change", () =>
+  loadRepReport().catch((err) => showToast(err.message, "error"))
+);
+document.getElementById("clear-rep-report-dates-btn").addEventListener("click", () => {
+  document.getElementById("rep-report-date-from").value = "";
+  document.getElementById("rep-report-date-to").value = "";
+  loadRepReport().catch((err) => showToast(err.message, "error"));
+});
+document.getElementById("sync-offline-claims-btn")?.addEventListener("click", (e) =>
+  withBusy(e.currentTarget, "Syncing...", async () => {
+    if (!navigator.onLine) {
+      showToast("Still offline — saved proofs will sync automatically when connected.", "error");
+      return;
+    }
+    await syncOfflineClaims();
+  }).catch((err) => showToast(err.message, "error"))
 );
 document.getElementById("refresh-rep-btn").addEventListener("click", (e) =>
   withBusy(e.currentTarget, "Refreshing...", () =>
@@ -1489,7 +1647,44 @@ document.getElementById("form-claim").addEventListener("submit", async (event) =
   for (const key of ["latitude", "longitude", "location_accuracy_m"]) {
     if (!formData.get(key)) formData.delete(key);
   }
+
   await withBusy(submitBtn, "Uploading...", async () => {
+    const rawProof = document.getElementById("claim-proof-file").files?.[0];
+    const proofToSend =
+      rawProof && window.RepOffline
+        ? await window.RepOffline.compressImageIfNeeded(rawProof)
+        : rawProof;
+    if (proofToSend) {
+      formData.set("proof", proofToSend);
+    }
+
+    const queuePayload = async () => {
+      if (!window.RepOffline || !proofToSend) return false;
+      const latRaw = formData.get("latitude");
+      const lonRaw = formData.get("longitude");
+      const accRaw = formData.get("location_accuracy_m");
+      await window.RepOffline.enqueueClaim(
+        {
+          rep_id: state.user?.rep_id ?? null,
+          items_json: formData.get("items_json"),
+          delivery_date: formData.get("delivery_date"),
+          notes: formData.get("notes") || "",
+          latitude: latRaw ? Number(latRaw) : null,
+          longitude: lonRaw ? Number(lonRaw) : null,
+          location_accuracy_m: accRaw ? Number(accRaw) : null,
+        },
+        proofToSend
+      );
+      closeClaimModal();
+      await updateOfflineQueueBanner();
+      showToast("No connection — saved offline and will sync automatically when online.");
+      return true;
+    };
+
+    if (!navigator.onLine && (await queuePayload())) {
+      return;
+    }
+
     try {
       const created = await api("/api/rep/claims/batch", { method: "POST", body: formData });
       closeClaimModal();
@@ -1498,6 +1693,9 @@ document.getElementById("form-claim").addEventListener("submit", async (event) =
       );
       await refreshRep();
     } catch (err) {
+      if (err.isNetworkError && (await queuePayload())) {
+        return;
+      }
       showToast(err.message, "error");
     }
   });
@@ -1720,6 +1918,9 @@ document.getElementById("form-bug").addEventListener("submit", async (event) => 
   const fileInputEl = document.getElementById("bug-attachment");
   if (!fileInputEl.files || fileInputEl.files.length === 0) {
     formData.delete("attachment");
+  } else if (window.RepOffline) {
+    const compressed = await window.RepOffline.compressImageIfNeeded(fileInputEl.files[0]);
+    formData.set("attachment", compressed);
   }
   await withBusy(submitBtn, "Sending...", async () => {
     try {
@@ -1786,6 +1987,54 @@ document.getElementById("form-change-password").addEventListener("submit", async
   });
 });
 
+// --- Admin: Reset User Password Modal ---
+
+function openResetPasswordModal(userId, emailLabel, triggerEl = null) {
+  lastResetPasswordTrigger = triggerEl || document.activeElement;
+  document.getElementById("form-admin-reset-password").reset();
+  document.getElementById("admin-reset-user-id").value = String(userId);
+  document.getElementById("admin-reset-target-label").textContent =
+    `Set a temporary password for ${emailLabel}. Existing sessions for this account will be signed out.`;
+  document.getElementById("reset-password-modal").classList.remove("hidden");
+  document.getElementById("admin-reset-new-pw").focus();
+}
+
+function closeResetPasswordModal() {
+  const modal = document.getElementById("reset-password-modal");
+  if (!modal.classList.contains("hidden")) {
+    modal.classList.add("hidden");
+    lastResetPasswordTrigger?.focus?.();
+    lastResetPasswordTrigger = null;
+  }
+}
+
+document.getElementById("close-reset-password-modal").addEventListener("click", closeResetPasswordModal);
+document.getElementById("cancel-reset-password-modal").addEventListener("click", closeResetPasswordModal);
+document.getElementById("reset-password-modal").addEventListener("click", (e) => {
+  if (e.target.id === "reset-password-modal") closeResetPasswordModal();
+});
+
+document.getElementById("form-admin-reset-password").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const userId = document.getElementById("admin-reset-user-id").value;
+  const new_password = document.getElementById("admin-reset-new-pw").value;
+  await withBusy(submitBtn, "Resetting...", async () => {
+    try {
+      await api(`/api/users/${userId}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ new_password }),
+      });
+      form.reset();
+      closeResetPasswordModal();
+      showToast("User password reset.");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+});
+
 // --- PWA Installation & Service Worker ---
 
 let deferredInstallPrompt = null;
@@ -1830,8 +2079,11 @@ window.addEventListener("offline", () => {
 
 window.addEventListener("online", async () => {
   const ok = await checkServerHealth();
-  if (ok && !state.user) {
+  if (!ok) return;
+  if (!state.user) {
     await initSession();
+  } else if (state.user.role === "rep") {
+    await syncOfflineClaims();
   }
 });
 
@@ -1853,6 +2105,7 @@ if (connectionRetryBtn) {
         } else if (state.user.role === "admin" || state.user.role === "manager") {
           await refreshManager();
         } else {
+          await syncOfflineClaims();
           await refreshRep();
         }
       } catch (err) {

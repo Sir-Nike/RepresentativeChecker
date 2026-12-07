@@ -39,7 +39,7 @@ def live_server_url(tmp_path: Path):
             "DATABASE_URL": str(db_path),
             "UPLOAD_DIR": str(upload_dir),
             "ADMIN_EMAIL": "shreenikethchess@gmail.com",
-            "ADMIN_PASSWORD": "N3w!rim3d",
+            "ADMIN_PASSWORD": "Hello123!",
             "SECURE_COOKIES": "false",
         }
     )
@@ -93,7 +93,7 @@ def _sign_in(page, base_url: str, email: str, password: str) -> None:
 
 
 def _sign_in_as_admin(page, base_url: str) -> None:
-    _sign_in(page, base_url, "shreenikethchess@gmail.com", "N3w!rim3d")
+    _sign_in(page, base_url, "shreenikethchess@gmail.com", "Hello123!")
 
 
 def test_e2e_login_admin_workflow_and_bug_report(live_server_url: str) -> None:
@@ -215,7 +215,7 @@ def test_e2e_server_down_banner_and_recovery(live_server_url: str) -> None:
 def test_secure_cookies_and_hsts_headers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SECURE_COOKIES", "true")
     monkeypatch.setenv("ADMIN_EMAIL", "shreenikethchess@gmail.com")
-    monkeypatch.setenv("ADMIN_PASSWORD", "N3w!rim3d")
+    monkeypatch.setenv("ADMIN_PASSWORD", "Hello123!")
 
     app = create_app(db_path=tmp_path / "https_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app, base_url="https://localhost")
@@ -226,7 +226,7 @@ def test_secure_cookies_and_hsts_headers(tmp_path: Path, monkeypatch: pytest.Mon
 
     login = client.post(
         "/api/auth/login",
-        json={"email": "shreenikethchess@gmail.com", "password": "N3w!rim3d"},
+        json={"email": "shreenikethchess@gmail.com", "password": "Hello123!"},
     )
     assert login.status_code == 200
     set_cookie = login.headers.get("set-cookie", "")
@@ -245,7 +245,7 @@ def test_e2e_change_password_modal(live_server_url: str) -> None:
 
             page.click("#open-password-modal-btn")
             page.wait_for_selector("#password-modal:not(.hidden)")
-            page.fill("#pw-current", "N3w!rim3d")
+            page.fill("#pw-current", "Hello123!")
             page.fill("#pw-new", "UpdatedPass!2026")
             page.fill("#pw-confirm", "UpdatedPass!2026")
             page.click('#form-change-password button[type="submit"]')
@@ -258,5 +258,83 @@ def test_e2e_change_password_modal(live_server_url: str) -> None:
             _sign_in(page, live_server_url, "shreenikethchess@gmail.com", "UpdatedPass!2026")
             assert page.locator("#view-app").is_visible()
         finally:
+            context.close()
+            browser.close()
+
+
+def test_e2e_admin_reset_password_and_offline_queue(live_server_url: str, tmp_path: Path) -> None:
+    proof_file = tmp_path / "offline_receipt.png"
+    proof_file.write_bytes(
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00"
+        b"\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context()
+        page = context.new_page()
+        try:
+            _sign_in_as_admin(page, live_server_url)
+
+            # Create location, medicine, doctor, rep, and requirement
+            page.click("#nav-directory-btn")
+            page.wait_for_selector("#manager-tab-directory.active")
+            page.fill('#form-location input[name="name"]', "Bhopal")
+            page.click('#form-location button[type="submit"]')
+            page.wait_for_selector("#list-locations >> text=Bhopal")
+
+            page.fill('#form-medicine input[name="name"]', "Dolo 650")
+            page.click('#form-medicine button[type="submit"]')
+            page.wait_for_selector("#list-medicines >> text=Dolo 650")
+
+            page.fill('#form-doctor input[name="name"]', "Verma")
+            page.click('#form-doctor button[type="submit"]')
+            page.wait_for_selector("#list-doctors >> text=Verma")
+
+            page.fill('#form-representative input[name="name"]', "Sita Rao")
+            page.fill('#form-representative input[name="email"]', "sita@example.com")
+            page.fill('#form-representative input[name="password"]', "initial123")
+            page.click('#form-representative button[type="submit"]')
+            page.wait_for_selector("#list-users >> text=sita@example.com")
+
+            # Admin resets Sita's password from Directory -> Login Accounts
+            page.click('#list-users button[data-action="reset-password"]')
+            page.wait_for_selector("#reset-password-modal:not(.hidden)")
+            page.fill("#admin-reset-new-pw", "ResetPass!99")
+            page.click('#form-admin-reset-password button[type="submit"]')
+            page.locator("#reset-password-modal").wait_for(state="hidden")
+            page.wait_for_selector("#toast-region >> text=User password reset.")
+
+            # Assign a requirement to Sita
+            page.click('.nav-item[data-tab="requirements"]')
+            page.wait_for_selector("#manager-tab-requirements.active")
+            page.click("#toggle-req-form")
+            page.fill("#req-date", "2026-12-12")
+            page.click('#form-requirement button[type="submit"]')
+            page.wait_for_selector("#table-requirements >> text=Sita Rao")
+
+            # Sign out and sign in as Sita using her reset password
+            page.click("#logout-btn")
+            page.wait_for_selector("#view-login:not(.hidden)")
+            _sign_in(page, live_server_url, "sita@example.com", "ResetPass!99")
+
+            # Go offline -> submit proof -> queued locally in IndexedDB
+            context.set_offline(True)
+            page.locator("#connection-banner").wait_for(state="visible")
+            page.click('#rep-requirements-list button[data-action="open-claim"]')
+            page.wait_for_selector("#claim-modal:not(.hidden)")
+            page.set_input_files("#claim-proof-file", str(proof_file))
+            page.click('#form-claim button[type="submit"]')
+            page.locator("#claim-modal").wait_for(state="hidden")
+            page.locator("#rep-offline-queue-bar").wait_for(state="visible")
+            assert "1 offline delivery proof" in page.inner_text("#rep-offline-queue-text")
+
+            # Reconnect -> auto-sync uploads the queued proof and hides queue bar
+            context.set_offline(False)
+            page.locator("#rep-offline-queue-bar").wait_for(state="hidden")
+            page.wait_for_selector("#rep-requirements-list >> text=Pending Review")
+        finally:
+            context.set_offline(False)
             context.close()
             browser.close()

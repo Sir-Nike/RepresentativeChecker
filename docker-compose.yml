@@ -26,7 +26,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-repchecker}:${POSTGRES_PASSWORD:-repchecker}@db:5432/${POSTGRES_DB:-repchecker}
       UPLOAD_DIR: /app/data/uploads
       ADMIN_EMAIL: ${ADMIN_EMAIL:-shreenikethchess@gmail.com}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-N3w!rim3d}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Hello123!}
       SECURE_COOKIES: ${SECURE_COOKIES:-true}
       WORKERS: ${WORKERS:-2}
       DB_POOL_MIN: ${DB_POOL_MIN:-2}

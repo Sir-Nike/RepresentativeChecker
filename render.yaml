@@ -20,4 +20,4 @@ services:
       - key: ADMIN_EMAIL
         value: shreenikethchess@gmail.com
       - key: ADMIN_PASSWORD
-        value: N3w!rim3d
+        sync: false

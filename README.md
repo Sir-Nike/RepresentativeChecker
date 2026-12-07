@@ -34,12 +34,14 @@ A full-stack **FastAPI + PostgreSQL** installable Progressive Web App (PWA) for 
 │   ├── comparison.py   # Compliance comparison & audit engine
 │   ├── config.py       # Environment-based configuration (Postgres/SQLite, pool, workers)
 │   ├── db.py           # Pooled PostgreSQL + SQLite repository, migrations, GPS verification
+│   ├── db_schema.py    # SQLite and PostgreSQL DDL schema definitions
 │   ├── schemas.py      # Pydantic request/response models (single & batch requirements)
 │   └── static/         # Responsive PWA frontend (HTML, CSS, JS, manifest, service worker, icons)
 ├── tests/              # Unit, RBAC, geolocation, PWA, and end-to-end API tests
 ├── docker-compose.yml  # PostgreSQL 16 + FastAPI + Caddy HTTPS reverse proxy
 ├── Caddyfile           # Automatic HTTPS reverse proxy configuration
 ├── render.yaml         # Free Render Blueprint (Docker + DB-backed persistent uploads)
+├── .github/workflows/  # Automated CI (ruff, pytest, JS syntax, compose validation)
 ├── Dockerfile          # Non-root production container
 ├── pyproject.toml
 └── .env.example
@@ -54,7 +56,7 @@ cp .env.example .env   # keep or customize credentials; SECURE_COOKIES=true by d
 docker compose up --build -d
 ```
 
-Open **`https://localhost`** (served via Caddy HTTPS reverse proxy with `SECURE_COOKIES=true` and HSTS enabled; accept the local self-signed dev cert on `localhost`, or set `SITE_ADDRESS=your.domain.com` in `.env` for automatic Let's Encrypt) and sign in with the default admin account (`shreenikethchess@gmail.com` / `N3w!rim3d`, or your `.env` credentials).
+Open **`https://localhost`** (served via Caddy HTTPS reverse proxy with `SECURE_COOKIES=true` and HSTS enabled; accept the local self-signed dev cert on `localhost`, or set `SITE_ADDRESS=your.domain.com` in `.env` for automatic Let's Encrypt) and sign in with the default admin account (`shreenikethchess@gmail.com` / `Hello123!`, or your `.env` credentials).
 
 ### Option 2: Free Cloud Deploy (Render + Neon — No Credit Card)
 
@@ -109,7 +111,7 @@ pytest -v -m e2e
 | `UPLOAD_DIR` | `data/uploads` | Directory for uploaded delivery proofs when `UPLOAD_STORAGE=local` |
 | `UPLOAD_STORAGE` | `local` (`db` in `render.yaml`) | `local` (filesystem) or `db` (store uploads inside PostgreSQL/SQLite for ephemeral PaaS) |
 | `ADMIN_EMAIL` | `shreenikethchess@gmail.com` | Initial admin email (created on first startup) |
-| `ADMIN_PASSWORD` | `N3w!rim3d` | Initial admin password (change in production!) |
+| `ADMIN_PASSWORD` | `Hello123!` | Initial admin password (`sync: false` in `render.yaml` — change in production!) |
 | `SESSION_TTL_HOURS` | `24` | Session lifetime in hours |
 | `SECURE_COOKIES` | `false` | Set `true` behind HTTPS to enforce `Secure` cookies and HSTS |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Server bind address and port |

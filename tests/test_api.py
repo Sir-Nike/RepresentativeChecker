@@ -23,7 +23,7 @@ def test_full_manager_and_rep_verification_workflow(tmp_path):
     assert client.get("/api/locations").status_code == 401
 
     # Sign in as default admin
-    mgr_headers = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
+    mgr_headers = _login(client, "shreenikethchess@gmail.com", "Hello123!")
 
     loc = client.post("/api/locations", json={"name": "Central"}, headers=mgr_headers).json()
     med = client.post("/api/medicines", json={"name": "Aspirin"}, headers=mgr_headers).json()
@@ -181,7 +181,7 @@ def test_security_hardening(tmp_path):
 
     # Session tokens are stored hashed (SHA3-256), never in plaintext
     login_res = client.post(
-        "/api/auth/login", json={"email": "shreenikethchess@gmail.com", "password": "N3w!rim3d"}
+        "/api/auth/login", json={"email": "shreenikethchess@gmail.com", "password": "Hello123!"}
     )
     raw_token = login_res.json()["token"]
     with app.state.db.connect() as con:
@@ -250,7 +250,7 @@ def test_device_geolocation_verification(tmp_path):
     home = client.get("/")
     assert "geolocation=(self)" in home.headers["permissions-policy"]
 
-    mgr_headers = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
+    mgr_headers = _login(client, "shreenikethchess@gmail.com", "Hello123!")
 
     # City location with center coordinates (Bengaluru)
     loc = client.post(
@@ -463,7 +463,7 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
 
     # Default admin account has role='admin'
     admin_login = client.post(
-        "/api/auth/login", json={"email": "shreenikethchess@gmail.com", "password": "N3w!rim3d"}
+        "/api/auth/login", json={"email": "shreenikethchess@gmail.com", "password": "Hello123!"}
     )
     assert admin_login.status_code == 200
     assert admin_login.json()["user"]["role"] == "admin"
@@ -647,7 +647,7 @@ def test_admin_manager_rbac_conflicts_and_multi_medicine(tmp_path):
 def test_bug_report_submission_and_admin_inbox(tmp_path):
     app = create_app(db_path=tmp_path / "bug_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app)
-    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "Hello123!")
 
     loc = client.post("/api/locations", json={"name": "Kochi"}, headers=admin_hdr).json()
     client.post(
@@ -725,7 +725,7 @@ def test_multi_medicine_visit_claims_and_batch_transactions(tmp_path):
 
     app = create_app(db_path=tmp_path / "visit_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app)
-    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "Hello123!")
 
     loc = client.post(
         "/api/locations",
@@ -895,8 +895,16 @@ def test_health_and_offline_warning_assets(tmp_path):
     assert 'id="connection-banner"' in index_resp.text
     assert 'id="connection-retry-btn"' in index_resp.text
     assert 'id="password-modal"' in index_resp.text
+    assert 'id="reset-password-modal"' in index_resp.text
+    assert 'id="export-report-csv-btn"' in index_resp.text
     assert 'id="open-password-modal-btn"' in index_resp.text
+    assert 'src="/static/offline_queue.js"' in index_resp.text
     assert 'role="alert"' in index_resp.text
+
+    oq_resp = client.get("/static/offline_queue.js")
+    assert oq_resp.status_code == 200
+    assert "compressImageIfNeeded" in oq_resp.text
+    assert "enqueueClaim" in oq_resp.text
 
     js_resp = client.get("/static/app.js")
     assert js_resp.status_code == 200
@@ -912,7 +920,8 @@ def test_health_and_offline_warning_assets(tmp_path):
 
     sw_resp = client.get("/sw.js")
     assert sw_resp.status_code == 200
-    assert "repchecker-shell-v5" in sw_resp.text
+    assert "repchecker-shell-v7" in sw_resp.text
+    assert "/static/offline_queue.js" in sw_resp.text
     assert 'url.pathname.startsWith("/api/")' in sw_resp.text
 
 
@@ -922,7 +931,7 @@ def test_db_backed_upload_storage_end_to_end(tmp_path, monkeypatch):
     app = create_app(db_path=tmp_path / "db_uploads.db", upload_dir=upload_dir)
     client = TestClient(app)
 
-    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "Hello123!")
     loc = client.post("/api/locations", json={"name": "Surat"}, headers=admin_hdr).json()
     doc = client.post(
         "/api/doctors", json={"name": "Patel", "location_id": loc["id"]}, headers=admin_hdr
@@ -1001,8 +1010,8 @@ def test_change_password_all_three_roles_and_email_validation(tmp_path):
     app = create_app(db_path=tmp_path / "pw_test.db", upload_dir=tmp_path / "uploads")
     client = TestClient(app)
 
-    # Admin signs in with updated default password N3w!rim3d
-    admin_hdr = _login(client, "shreenikethchess@gmail.com", "N3w!rim3d")
+    # Admin signs in with updated default password Hello123!
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "Hello123!")
 
     # Invalid email format is rejected with 400
     bad_user = client.post(
@@ -1032,7 +1041,7 @@ def test_change_password_all_three_roles_and_email_validation(tmp_path):
 
     # All three roles can change their password; other sessions are revoked while active stays valid
     for email, old_pw, new_pw in [
-        ("shreenikethchess@gmail.com", "N3w!rim3d", "AdminUpdated!9"),
+        ("shreenikethchess@gmail.com", "Hello123!", "AdminUpdated!9"),
         ("mgr@example.com", "mgr-old-pw", "MgrUpdated!9"),
         ("dev@example.com", "rep-old-pw", "RepUpdated!9"),
     ]:
@@ -1078,3 +1087,116 @@ def test_change_password_all_three_roles_and_email_validation(tmp_path):
         headers=rep_hdr,
     )
     assert blocked_pw.status_code == 429
+
+
+def test_admin_reset_password_and_report_date_filter_csv(tmp_path):
+    app = create_app(db_path=tmp_path / "reset_csv.db", upload_dir=tmp_path / "uploads")
+    client = TestClient(app)
+
+    admin_hdr = _login(client, "shreenikethchess@gmail.com", "Hello123!")
+    loc = client.post("/api/locations", json={"name": "Nagpur"}, headers=admin_hdr).json()
+    doc = client.post(
+        "/api/doctors", json={"name": "=CMD|FormulaDoc", "location_id": loc["id"]}, headers=admin_hdr
+    ).json()
+    med = client.post("/api/medicines", json={"name": " =PlusMed"}, headers=admin_hdr).json()
+    rep = client.post(
+        "/api/representatives",
+        json={
+            "name": "Asha",
+            "location_id": loc["id"],
+            "email": "asha@example.com",
+            "password": "old-rep-password",
+        },
+        headers=admin_hdr,
+    ).json()
+    mgr = client.post(
+        "/api/users",
+        json={"email": "mgr_reset@example.com", "password": "old-mgr-password", "role": "manager"},
+        headers=admin_hdr,
+    ).json()
+
+    rep_old_hdr = _login(client, "asha@example.com", "old-rep-password")
+    users = client.get("/api/users", headers=admin_hdr).json()
+    rep_user = next(u for u in users if u["email"] == "asha@example.com")
+
+    # Non-admin cannot reset passwords
+    assert (
+        client.post(
+            f"/api/users/{rep_user['id']}/reset-password",
+            json={"new_password": "hacked123"},
+            headers=_login(client, "mgr_reset@example.com", "old-mgr-password"),
+        ).status_code
+        == 403
+    )
+
+    # Admin resets rep password -> old session & old password stop working; new password succeeds
+    reset_res = client.post(
+        f"/api/users/{rep_user['id']}/reset-password",
+        json={"new_password": "TempReset!2026"},
+        headers=admin_hdr,
+    )
+    assert reset_res.status_code == 204
+    assert client.get("/api/auth/me", headers=rep_old_hdr).status_code == 401
+    assert (
+        client.post(
+            "/api/auth/login", json={"email": "asha@example.com", "password": "old-rep-password"}
+        ).status_code
+        == 401
+    )
+    assert _login(client, "asha@example.com", "TempReset!2026")
+    assert mgr["role"] == "manager"
+
+    # Requirements & transactions across two different dates
+    client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "medicine_id": med["id"],
+            "sample_count": 5,
+            "date": "2026-12-01",
+        },
+        headers=admin_hdr,
+    )
+    client.post(
+        "/api/requirements",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "medicine_id": med["id"],
+            "sample_count": 7,
+            "date": "2026-12-15",
+        },
+        headers=admin_hdr,
+    )
+    client.post(
+        "/api/transactions",
+        json={
+            "rep_id": rep["id"],
+            "doctor_id": doc["id"],
+            "medicine_id": med["id"],
+            "sample_count": 5,
+            "date": "2026-12-01",
+        },
+        headers=admin_hdr,
+    )
+
+    # Filtered report for Dec 1-5 shows only the fulfilled Dec 1 visit (100% compliance)
+    dec1_report = client.get(
+        f"/api/reports/{rep['id']}?date_from=2026-12-01&date_to=2026-12-05", headers=admin_hdr
+    ).json()
+    assert dec1_report["summary"]["total_requirements"] == 1
+    assert dec1_report["summary"]["fulfilled"] == 1
+    assert dec1_report["summary"]["compliance_rate"] == 100.0
+
+    # Filtered CSV export includes fulfilled row and neutralizes leading '=' / whitespace+formula chars
+    csv_res = client.get(
+        f"/api/reports/{rep['id']}/export.csv?date_from=2026-12-01&date_to=2026-12-05",
+        headers=admin_hdr,
+    )
+    assert csv_res.status_code == 200
+    assert csv_res.headers["content-type"].startswith("text/csv")
+    assert "'=CMD|FormulaDoc" in csv_res.text
+    assert "'=PlusMed" in csv_res.text or "' =PlusMed" in csv_res.text
+    assert "Fulfilled" in csv_res.text
+    assert "2026-12-15" not in csv_res.text

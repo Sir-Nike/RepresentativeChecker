@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +42,7 @@ from rep_checker.db import (
     ValidationError,
 )
 from rep_checker.schemas import (
+    AdminResetPasswordRequest,
     BugReportOut,
     BugReportStatusUpdate,
     ChangePasswordRequest,
@@ -371,6 +375,14 @@ def create_app(
         admin: dict[str, Any] = Depends(require_admin),
     ) -> None:
         db.delete_user(user_id, acting_user_id=admin["id"])
+
+    @app.post("/api/users/{user_id}/reset-password", status_code=204)
+    def admin_reset_password(
+        user_id: int,
+        payload: AdminResetPasswordRequest,
+        _admin: dict[str, Any] = Depends(require_admin),
+    ) -> None:
+        db.admin_reset_password(user_id=user_id, new_password=payload.new_password)
 
     # --- Locations (Read: Manager/Admin, Write: Admin only) ---
 
@@ -754,14 +766,39 @@ def create_app(
 
     # --- Compliance Reports (parallelized across DB pool) ---
 
+    def _csv_cell(value: Any) -> str:
+        text = str(value if value is not None else "")
+        stripped = text.lstrip()
+        if (stripped and stripped[0] in ("=", "+", "-", "@")) or text[:1] in ("\t", "\r", "\n"):
+            return f"'{text}"
+        return text
+
+    def _validate_date_range(date_from: date | None, date_to: date | None) -> None:
+        if date_from and date_to and date_from > date_to:
+            raise ValidationError("date_from cannot be after date_to.")
+
+    async def _fetch_rep_report(
+        rep_id: int, date_from: date | None, date_to: date | None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        _validate_date_range(date_from, date_to)
+        rep, reqs, tras = await asyncio.gather(
+            run_in_threadpool(db.get_representative, rep_id),
+            run_in_threadpool(db.list_requirements, rep_id, date_from, date_to),
+            run_in_threadpool(db.list_transactions, rep_id, date_from, date_to),
+        )
+        return rep, build_compliance_report(rep, reqs, tras)
+
     @app.get("/api/reports")
     async def list_all_reports(
+        date_from: date | None = Query(default=None),
+        date_to: date | None = Query(default=None),
         _manager: dict[str, Any] = Depends(require_manager),
     ) -> list[dict[str, Any]]:
+        _validate_date_range(date_from, date_to)
         reps, all_reqs, all_tras = await asyncio.gather(
             run_in_threadpool(db.list_representatives),
-            run_in_threadpool(db.list_requirements),
-            run_in_threadpool(db.list_transactions),
+            run_in_threadpool(db.list_requirements, None, date_from, date_to),
+            run_in_threadpool(db.list_transactions, None, date_from, date_to),
         )
         reqs_by_rep: dict[int, list[dict[str, Any]]] = defaultdict(list)
         for req in all_reqs:
@@ -777,16 +814,100 @@ def create_app(
     @app.get("/api/reports/{rep_id}")
     async def get_rep_report(
         rep_id: int,
+        date_from: date | None = Query(default=None),
+        date_to: date | None = Query(default=None),
         user: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
         if user["role"] == "rep" and user["rep_id"] != rep_id:
             raise HTTPException(status_code=403, detail="Access denied.")
-        rep, reqs, tras = await asyncio.gather(
-            run_in_threadpool(db.get_representative, rep_id),
-            run_in_threadpool(db.list_requirements, rep_id),
-            run_in_threadpool(db.list_transactions, rep_id),
+        _rep, report = await _fetch_rep_report(rep_id, date_from, date_to)
+        return report
+
+    @app.get("/api/reports/{rep_id}/export.csv")
+    async def export_rep_report_csv(
+        rep_id: int,
+        date_from: date | None = Query(default=None),
+        date_to: date | None = Query(default=None),
+        _manager: dict[str, Any] = Depends(require_manager),
+    ) -> Response:
+        rep, report = await _fetch_rep_report(rep_id, date_from, date_to)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(
+            [
+                "Representative",
+                "Territory",
+                "Doctor",
+                "Status",
+                "Medicine",
+                "Required Samples",
+                "Required Date",
+                "Delivered Samples",
+                "Delivery Date",
+            ]
         )
-        return build_compliance_report(rep, reqs, tras)
+        rep_name = report["representative"]["name"]
+        loc_name = report["representative"]["location_name"]
+
+        def _append_row(
+            doc_name: str,
+            status_label: str,
+            medicine: str,
+            req_samples: int,
+            req_date: str,
+            deliv_samples: int,
+            deliv_date: str,
+        ) -> None:
+            writer.writerow(
+                [
+                    _csv_cell(rep_name),
+                    _csv_cell(loc_name),
+                    _csv_cell(doc_name),
+                    status_label,
+                    _csv_cell(medicine),
+                    req_samples,
+                    _csv_cell(req_date),
+                    deliv_samples,
+                    _csv_cell(deliv_date),
+                ]
+            )
+
+        for doc in report["doctors"]:
+            doc_name = doc["doctor"]
+            for item in doc["fulfilled"]:
+                _append_row(
+                    doc_name, "Fulfilled", item["medicine"],
+                    item["sample_count"], item["date"], item["sample_count"], item["date"],
+                )
+            for item in doc["missing"]:
+                _append_row(
+                    doc_name, "Missing", item["medicine"],
+                    item["sample_count"], item["date"], 0, "",
+                )
+            for item in doc["date_mismatches"]:
+                _append_row(
+                    doc_name, "Date Mismatch", item["medicine"],
+                    item["sample_count"], item["required_date"],
+                    item["sample_count"], item["given_date"],
+                )
+            for item in doc["partial_mismatches"]:
+                req_item, giv_item = item["required"], item["given"]
+                _append_row(
+                    doc_name, "Partial Mismatch", req_item["medicine"],
+                    req_item["sample_count"], req_item["date"],
+                    giv_item["sample_count"], giv_item["date"],
+                )
+            for item in doc["extra"]:
+                _append_row(
+                    doc_name, "Extra Delivery", item["medicine"],
+                    0, "", item["sample_count"], item["date"],
+                )
+        filename = f"compliance_report_{rep['code']}.csv"
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     # --- Bug Reports (Submit: any signed-in user; Inbox/Manage: Admin) ---
 

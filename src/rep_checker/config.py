@@ -25,7 +25,7 @@ class Settings:
     db_pool_min: int = 2
     db_pool_max: int = 20
     admin_email: str = "shreenikethchess@gmail.com"
-    admin_password: str = "N3w!rim3d"
+    admin_password: str = "Hello123!"
     session_ttl_hours: int = 24
     max_upload_bytes: int = 5 * 1024 * 1024
     secure_cookies: bool = False
@@ -54,7 +54,7 @@ class Settings:
         )
         if "@" not in admin_email:
             admin_email = f"{admin_email.strip()}@repchecker.local"
-        admin_password = os.getenv("ADMIN_PASSWORD", "N3w!rim3d")
+        admin_password = os.getenv("ADMIN_PASSWORD", "Hello123!")
         session_ttl_hours = int(os.getenv("SESSION_TTL_HOURS", "24"))
         secure_cookies = _env_bool("SECURE_COOKIES", default=False)
         return cls(

@@ -118,9 +118,9 @@ def test_postgres_adapter_and_config(monkeypatch, tmp_path):
 
     # Upgrading a legacy manager user promotes them to 'admin'
     upgrade_db = Database(tmp_path / "upgrade.db")
-    upgrade_db.create_user("lead@repchecker.local", "N3w!rim3d", "manager")
-    upgrade_db.ensure_default_admin("lead@repchecker.local", "N3w!rim3d")
-    promoted = upgrade_db.authenticate_user("lead@repchecker.local", "N3w!rim3d")
+    upgrade_db.create_user("lead@repchecker.local", "Hello123!", "manager")
+    upgrade_db.ensure_default_admin("lead@repchecker.local", "Hello123!")
+    promoted = upgrade_db.authenticate_user("lead@repchecker.local", "Hello123!")
     assert promoted["role"] == "admin"
     upgrade_db.close()
 
@@ -161,8 +161,8 @@ def test_postgres_adapter_and_config(monkeypatch, tmp_path):
     raw.commit()
     raw.close()
     migrated_db = Database(legacy_path)
-    migrated_db.ensure_default_admin("shreenikethchess@gmail.com", "N3w!rim3d")
-    migrated_user = migrated_db.authenticate_user("shreenikethchess@gmail.com", "N3w!rim3d")
+    migrated_db.ensure_default_admin("shreenikethchess@gmail.com", "Hello123!")
+    migrated_user = migrated_db.authenticate_user("shreenikethchess@gmail.com", "Hello123!")
     assert migrated_user["email"] == "shreenikethchess@gmail.com"
     migrated_db.close()
 
@@ -222,7 +222,7 @@ def test_seed_demo_data_idempotent(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", str(db_path))
     monkeypatch.setenv("UPLOAD_DIR", str(upload_dir))
     monkeypatch.setenv("ADMIN_EMAIL", "shreenikethchess@gmail.com")
-    monkeypatch.setenv("ADMIN_PASSWORD", "N3w!rim3d")
+    monkeypatch.setenv("ADMIN_PASSWORD", "Hello123!")
 
     seed_demo_data()
     seed_demo_data()  # Re-running must skip cleanly without duplicating rows

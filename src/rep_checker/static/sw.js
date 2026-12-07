@@ -1,7 +1,8 @@
-const CACHE_NAME = "repchecker-shell-v5";
+const CACHE_NAME = "repchecker-shell-v7";
 const SHELL_ASSETS = [
   "/",
   "/static/styles.css",
+  "/static/offline_queue.js",
   "/static/app.js",
   "/static/icon.svg",
   "/static/icon-192.png",

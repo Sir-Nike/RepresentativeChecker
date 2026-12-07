@@ -214,6 +214,10 @@
             </div>
             <div class="header-actions">
               <select id="report-rep-select" class="select-compact"></select>
+              <input type="date" id="report-date-from" class="date-input-compact" aria-label="Audit start date" title="From date" />
+              <input type="date" id="report-date-to" class="date-input-compact" aria-label="Audit end date" title="To date" />
+              <button type="button" id="clear-report-dates-btn" class="btn btn-secondary btn-sm">Clear</button>
+              <button type="button" id="export-report-csv-btn" class="btn btn-secondary">Download CSV</button>
               <button id="refresh-report-btn" class="btn btn-secondary">Refresh</button>
             </div>
           </header>
@@ -510,6 +514,10 @@
               <button id="refresh-rep-btn" class="btn btn-secondary">Refresh</button>
             </div>
           </header>
+          <div id="rep-offline-queue-bar" class="callout callout-warn offline-queue-bar hidden">
+            <span id="rep-offline-queue-text"></span>
+            <button type="button" id="sync-offline-claims-btn" class="btn btn-secondary btn-sm">Sync now</button>
+          </div>
           <div id="rep-quick-summary"></div>
           <div class="surface-card">
             <div id="rep-requirements-list"></div>
@@ -533,6 +541,11 @@
             <div>
               <h1>My compliance</h1>
               <p class="page-sub">Live audit of your verified deliveries against assigned requirements.</p>
+            </div>
+            <div class="header-actions">
+              <input type="date" id="rep-report-date-from" class="date-input-compact" aria-label="My compliance start date" title="From date" />
+              <input type="date" id="rep-report-date-to" class="date-input-compact" aria-label="My compliance end date" title="To date" />
+              <button type="button" id="clear-rep-report-dates-btn" class="btn btn-secondary btn-sm">Clear</button>
             </div>
           </header>
           <div id="rep-report-content"></div>
@@ -691,6 +704,30 @@
     </div>
   </div>
 
+  <!-- Admin: Reset User Password Modal -->
+  <div id="reset-password-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-password-modal-title">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2 id="reset-password-modal-title">Reset user password</h2>
+        <button type="button" id="close-reset-password-modal" class="icon-btn" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <p id="admin-reset-target-label" class="muted" style="margin-top:0"></p>
+      <form id="form-admin-reset-password" class="form-stack">
+        <input type="hidden" id="admin-reset-user-id" />
+        <div class="field">
+          <label for="admin-reset-new-pw">New temporary password</label>
+          <input id="admin-reset-new-pw" type="password" name="new_password" autocomplete="new-password" minlength="4" maxlength="128" aria-describedby="admin-reset-target-label" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="cancel-reset-password-modal" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Reset password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Confirm Delete Modal -->
   <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-dialog modal-sm">
@@ -705,6 +742,7 @@
     </div>
   </div>
 
+  <script src="/static/offline_queue.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
